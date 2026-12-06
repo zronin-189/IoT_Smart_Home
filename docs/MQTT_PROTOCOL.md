@@ -19,16 +19,16 @@ QoS là mục tiêu. Ghi lại QoS quan sát được khi chọn và kiểm th�
 {"schema_version":1,"seq":42,"temperature":28.5,"humidity":65.2,"power":12.5,"rssi":-52,"uptime_s":120,"simulated":true}
 ```
 
-`info`
+`info` được publish khi MQTT subscribe thành công; message retained mô tả firmware/device.
 
 ```json
-{"schema_version":1,"device_type":"smart_switch","hardware_id":"esp32s3-test","firmware_version":"1.0.0","mock":true}
+{"schema_version":1,"device_type":"smart_switch","hardware_id":"esp32s3-n16r8","firmware_version":"1.0.0","mock":true}
 ```
 
-`status` khi kết nối; LWT dùng `{"online":false}`.
+`status` được publish khi MQTT subscribe thành công và định kỳ mỗi 15 giây; message retained có uptime/RSSI/version. LWT retained dùng `{"online":false}` khi broker phát hiện client mất kết nối.
 
 ```json
-{"online":true}
+{"online":true,"uptime_s":120,"rssi":-52,"firmware_version":"phase4-dev"}
 ```
 
 `state` khi có lệnh tương ứng; có thể bỏ `request_id` khi boot hoặc reconnect.
@@ -71,3 +71,4 @@ QoS là mục tiêu. Ghi lại QoS quan sát được khi chọn và kiểm th�
 - Gateway tạo `request_id` duy nhất và chỉ giữ một lệnh chờ trên mỗi thiết bị trong MVP. ESP xử lý an toàn khi nhận lặp và phản hồi sau khi áp dụng lệnh hoặc phát hiện lỗi. Gateway hiển thị `timeout` khi thiếu phản hồi.
 - ESP dùng phiên MQTT không tích lũy lệnh khi offline trong MVP. Sau reconnect, ESP publish lại `info`, `state`, `status`. Gateway dùng `last_seen` và trạng thái kết nối broker để phát hiện dữ liệu cũ; trạng thái trên UI dựa vào phản hồi xác nhận của ESP.
 - Gateway gắn thời điểm nhận nếu ESP chưa có đồng hồ đồng bộ. `uptime_s` đo thời gian từ lúc boot và `seq` có thể quay về đầu sau reboot. Nhiệt độ, độ ẩm và công suất trong mock là giá trị mô phỏng; RSSI và uptime lấy từ thiết bị.
+- Device ID dài 1–32 ký tự ASCII gồm chữ, số, `_` hoặc `-`; firmware dùng ID đó trong topic và MQTT Client ID. Mặc định trên board hiện tại là `SW01`.

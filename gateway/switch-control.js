@@ -1,10 +1,11 @@
 const { randomUUID } = require('node:crypto');
 
 const DEVICE = 'SW01';
-const PREFIX = `home/${DEVICE}/`;
+const devices = new Map([[DEVICE, 'smart_switch'], ['SW02', 'smart_switch']]);
 const TIMEOUT_MS = 3000;
 
-function create({ publish, display, report, log }) {
+function create({ deviceId = DEVICE, publish, display, report, log }) {
+    const prefix = `home/${deviceId}/`;
     let pending;
     let state;
     let online = false;
@@ -52,7 +53,7 @@ function create({ publish, display, report, log }) {
             status = 'pending';
             refresh();
             publish({
-                topic: PREFIX + 'cmd',
+                topic: prefix + 'cmd',
                 payload: JSON.stringify({ request_id: id, action: 'set_switch', value, source }),
             });
         },
@@ -65,16 +66,16 @@ function create({ publish, display, report, log }) {
                 return;
             }
             if (!data || typeof data !== 'object') return;
-            if (topic === PREFIX + 'status' && typeof data.online === 'boolean') {
+            if (topic === prefix + 'status' && typeof data.online === 'boolean') {
                 setOnline(data.online);
-            } else if (topic === PREFIX + 'state' && typeof data.switch_state === 'boolean') {
+            } else if (topic === prefix + 'state' && typeof data.switch_state === 'boolean') {
                 state = data.switch_state;
                 if (online) {
                     report(state);
                     if (status === 'offline') status = 'confirmed';
                     refresh();
                 }
-            } else if (topic === PREFIX + 'ack' && !retain && pending && data.request_id === pending.id) {
+            } else if (topic === prefix + 'ack' && !retain && pending && data.request_id === pending.id) {
                 if (data.success === true && data.switch_state === pending.value) {
                     state = data.switch_state;
                     report(state);
@@ -94,4 +95,4 @@ function create({ publish, display, report, log }) {
     };
 }
 
-module.exports = { DEVICE, create };
+module.exports = { DEVICE, devices, create };

@@ -12,12 +12,21 @@
 #include "secrets.example.h"
 #endif
 
+#ifndef DEVICE_ID
+#define DEVICE_ID "SW01"
+#endif
+
+#ifndef FIRMWARE_VERSION
+#define FIRMWARE_VERSION "phase4-dev"
+#endif
+
 namespace {
-constexpr char kTopic[] = "home/SW01/telemetry";
-constexpr char kCommandTopic[] = "home/SW01/cmd";
-constexpr char kStateTopic[] = "home/SW01/state";
-constexpr char kStatusTopic[] = "home/SW01/status";
-constexpr char kAckTopic[] = "home/SW01/ack";
+constexpr char kTopic[] = "home/" DEVICE_ID "/telemetry";
+constexpr char kCommandTopic[] = "home/" DEVICE_ID "/cmd";
+constexpr char kStateTopic[] = "home/" DEVICE_ID "/state";
+constexpr char kStatusTopic[] = "home/" DEVICE_ID "/status";
+constexpr char kInfoTopic[] = "home/" DEVICE_ID "/info";
+constexpr char kAckTopic[] = "home/" DEVICE_ID "/ack";
 constexpr size_t kRequestIdSize = 65;
 constexpr size_t kMaxCommandSize = 512;
 struct CommandResult {
@@ -30,6 +39,7 @@ CommandResult recentCommands[16];
 size_t nextCommand = 0;
 int commandSubscription = -1;
 constexpr uint32_t kSampleIntervalMs = 5000;
+constexpr uint32_t kHeartbeatIntervalMs = 15000;
 constexpr uint32_t kMinWifiRetryMs = 5000;
 constexpr uint32_t kMaxWifiRetryMs = 30000;
 esp_mqtt_client_handle_t mqtt = nullptr;
@@ -39,7 +49,14 @@ bool configured = false;
 uint32_t wifiAttemptAt = 0;
 uint32_t wifiRetryMs = kMinWifiRetryMs;
 uint32_t lastSampleAt = 0;
+std::atomic<uint32_t> lastHeartbeatAt{0};
 uint32_t seq = 0;
+
+bool validDeviceId() {
+  const size_t length = strlen(DEVICE_ID);
+  constexpr char allowed[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-";
+  return length > 0 && length <= 32 && strspn(DEVICE_ID, allowed) == length;
+}
 
 void publishControl(const char *topic, const char *payload, bool retain) {
   if (esp_mqtt_client_enqueue(mqtt, topic, payload, 0, 1, retain, true) < 0) {
@@ -56,6 +73,28 @@ void publishState(const char *requestId = nullptr) {
     snprintf(payload, sizeof(payload), "{\"switch_state\":%s}", value);
   }
   publishControl(kStateTopic, payload, true);
+}
+
+void publishInfo() {
+  char payload[192];
+  const int length = snprintf(payload, sizeof(payload),
+      "{\"schema_version\":1,\"device_type\":\"smart_switch\","
+      "\"hardware_id\":\"esp32s3-n16r8\",\"firmware_version\":\"%s\",\"mock\":true}",
+      FIRMWARE_VERSION);
+  if (length > 0 && static_cast<size_t>(length) < sizeof(payload)) {
+    publishControl(kInfoTopic, payload, true);
+  }
+}
+
+void publishStatus() {
+  char payload[128];
+  const auto uptime = static_cast<unsigned long>(esp_timer_get_time() / 1000000);
+  const int length = snprintf(payload, sizeof(payload),
+      "{\"online\":true,\"uptime_s\":%lu,\"rssi\":%ld,\"firmware_version\":\"%s\"}",
+      uptime, static_cast<long>(WiFi.RSSI()), FIRMWARE_VERSION);
+  if (length > 0 && static_cast<size_t>(length) < sizeof(payload)) {
+    publishControl(kStatusTopic, payload, true);
+  }
 }
 
 void publishAck(const char *id, bool value, const char *error = nullptr) {
@@ -114,13 +153,15 @@ void handleCommand(const esp_mqtt_event_t &event) {
 void onMqttEvent(void *, esp_event_base_t, int32_t event, void *eventData) {
   const auto *mqttEvent = static_cast<const esp_mqtt_event_t *>(eventData);
   if (event == MQTT_EVENT_CONNECTED) {
-    mqttConnected.store(true);
     commandSubscription = esp_mqtt_client_subscribe(mqtt, kCommandTopic, 1);
     Serial.println("mqtt connected");
   } else if (event == MQTT_EVENT_SUBSCRIBED && commandSubscription >= 0 &&
              mqttEvent->msg_id == commandSubscription) {
+    lastHeartbeatAt.store(millis());
+    publishInfo();
     publishState();
-    publishControl(kStatusTopic, "{\"online\":true}", true);
+    publishStatus();
+    mqttConnected.store(true);
   } else if (event == MQTT_EVENT_DATA && commandSubscription >= 0) {
     handleCommand(*mqttEvent);
   } else if (event == MQTT_EVENT_DISCONNECTED) {
@@ -143,6 +184,7 @@ void startMqtt() {
   config.host = MQTT_HOST;
   config.port = MQTT_PORT;
   config.transport = MQTT_TRANSPORT_OVER_TCP;
+  config.client_id = "esp-" DEVICE_ID;
   config.username = MQTT_USERNAME;
   config.password = MQTT_PASSWORD;
   config.network_timeout_ms = 1500;
@@ -192,7 +234,12 @@ void publishTelemetry() {
 
 void setup() {
   Serial.begin(115200);
-  Serial.println("SMART_HOME_PHASE3_BOOT");
+  Serial.println("SMART_HOME_PHASE4_BOOT");
+  if (!validDeviceId()) {
+    Serial.println("invalid DEVICE_ID; use 1-32 letters, digits, '_' or '-'");
+    return;
+  }
+  Serial.printf("device_id=%s firmware_version=%s\n", DEVICE_ID, FIRMWARE_VERSION);
   configured = strcmp(WIFI_SSID, "YOUR_WIFI_SSID") != 0 &&
                strcmp(MQTT_HOST, "YOUR_GATEWAY_LAN_IP") != 0 &&
                strcmp(MQTT_PASSWORD, "YOUR_MQTT_PASSWORD") != 0;
@@ -231,13 +278,18 @@ void loop() {
     wifiRetryMs = kMinWifiRetryMs;
     Serial.println("wifi connected");
   }
-  if (now - lastSampleAt < kSampleIntervalMs) {
-    return;
-  }
-  lastSampleAt = now;
   if (!mqtt) {
     startMqtt();
   } else if (mqttConnected.load()) {
-    publishTelemetry();
+    uint32_t previousHeartbeat = lastHeartbeatAt.load();
+    const uint32_t heartbeatNow = millis();
+    if (heartbeatNow - previousHeartbeat >= kHeartbeatIntervalMs &&
+        lastHeartbeatAt.compare_exchange_strong(previousHeartbeat, heartbeatNow)) {
+      publishStatus();
+    }
+    if (now - lastSampleAt >= kSampleIntervalMs) {
+      lastSampleAt = now;
+      publishTelemetry();
+    }
   }
 }

@@ -9,6 +9,7 @@ module.exports = {
     flowFile: 'flows.json',
     functionGlobalContext: {
         startThingsBoard: require('./thingsboard').start,
+        deviceRegistry: require('./switch-control').devices,
         createSwitchControl: require('./switch-control').create,
     },
     credentialSecret: auth.credentialSecret,

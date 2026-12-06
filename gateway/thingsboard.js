@@ -3,7 +3,7 @@ const path = require('node:path');
 
 const TOKEN_FILE = path.join(__dirname, 'mqtt', 'thingsboard.token');
 const RPC_TOPIC = 'v1/gateway/rpc';
-const { DEVICE } = require('./switch-control');
+const { DEVICE, devices: registry } = require('./switch-control');
 
 function createAdapter(token, status, connect, command) {
     const client = connect('mqtts://mqtt.eu.thingsboard.cloud:8883', {
@@ -16,9 +16,11 @@ function createAdapter(token, status, connect, command) {
     });
     const devices = new Map();
     const requests = new Map();
-    let reportedState;
-    let lastPublishedState;
+    const online = new Set();
+    const reportedState = new Map();
+    const lastPublishedState = new Map();
     client.on('connect', () => {
+        for (const id of online) announce(id);
         client.subscribe(RPC_TOPIC, { qos: 1 }, (error, granted) => {
             status(error || !granted?.length || granted[0].qos > 1 ? 'RPC subscription failed' : 'online');
         });
@@ -26,7 +28,7 @@ function createAdapter(token, status, connect, command) {
     client.on('close', () => {
         devices.clear();
         requests.clear();
-        lastPublishedState = undefined;
+        lastPublishedState.clear();
         status('offline');
     });
     client.on('error', () => status('connection error'));
@@ -45,20 +47,21 @@ function createAdapter(token, status, connect, command) {
                 client.publish(RPC_TOPIC, JSON.stringify({ device: request.device, id, data }), { qos: 0 });
             }
         };
-        if (request.device !== DEVICE || request.data.method !== 'setSwitch' ||
+        if (!registry.has(request.device) || request.data.method !== 'setSwitch' ||
             typeof request.data.params !== 'boolean') {
             return reply({ success: false, error: 'invalid_command' });
         }
-        const previous = requests.get(id);
+        const key = JSON.stringify([request.device, id]);
+        const previous = requests.get(key);
         if (previous) {
             if (previous.result) reply(previous.result);
             return;
         }
         // shortcut: keep recent RPC results in RAM, use durable storage if cross-session deduplication is required.
         const entry = {};
-        requests.set(id, entry);
-        command(request.data.params, 'thingsboard_rpc', result => {
-            if (requests.get(id) !== entry) return;
+        requests.set(key, entry);
+        command(request.device, request.data.params, 'thingsboard_rpc', result => {
+            if (requests.get(key) !== entry) return;
             entry.result = result;
             if (requests.size > 32) {
                 for (const [key, value] of requests) {
@@ -76,45 +79,68 @@ function createAdapter(token, status, connect, command) {
         client.publish('v1/gateway/telemetry', JSON.stringify({ [id]: [sample] }), { qos: 0 });
     }
 
-    function publishReportedState() {
-        if (!client.connected || !devices.get(DEVICE)?.ready || reportedState === undefined ||
-            reportedState === lastPublishedState) return;
-        lastPublishedState = reportedState;
-        publish(DEVICE, { ts: Date.now(), values: { switch_state: reportedState } });
+    function publishReportedState(id) {
+        const value = reportedState.get(id);
+        if (!client.connected || !devices.get(id)?.ready || value === undefined ||
+            value === lastPublishedState.get(id)) return;
+        lastPublishedState.set(id, value);
+        publish(id, { ts: Date.now(), values: { switch_state: value } });
+    }
+
+    function announce(id, sample) {
+        if (!client.connected || !online.has(id)) return;
+        const entry = devices.get(id);
+        if (entry?.ready) {
+            if (sample) publish(id, sample);
+            return;
+        }
+        if (entry) {
+            if (sample) entry.sample = sample;
+            return;
+        }
+        const pending = { ready: false, sample };
+        devices.set(id, pending);
+        client.publish('v1/gateway/connect', JSON.stringify({ device: id, type: registry.get(id) }),
+            { qos: 1 }, error => {
+                if (devices.get(id) !== pending) return;
+                if (error || !client.connected) {
+                    devices.delete(id);
+                    return;
+                }
+                pending.ready = true;
+                if (pending.sample) publish(id, pending.sample);
+                delete pending.sample;
+                publishReportedState(id);
+            });
     }
 
     return {
-        report(value) {
-            reportedState = value;
-            if (value === undefined) lastPublishedState = undefined;
-            publishReportedState();
+        presence(id, active) {
+            if (!registry.has(id)) return;
+            if (active) {
+                online.add(id);
+                announce(id);
+                return;
+            }
+            online.delete(id);
+            reportedState.delete(id);
+            lastPublishedState.delete(id);
+            if (devices.delete(id) && client.connected) {
+                client.publish('v1/gateway/disconnect', JSON.stringify({ device: id }), { qos: 1 });
+            }
+        },
+        report(value, id = DEVICE) {
+            if (!registry.has(id)) return;
+            if (value === undefined) {
+                reportedState.delete(id);
+                lastPublishedState.delete(id);
+            } else {
+                reportedState.set(id, value);
+            }
+            publishReportedState(id);
         },
         send({ deviceId, timestamp, payload }) {
-            if (!client.connected) return;
-            const sample = { ts: timestamp, values: payload };
-            const entry = devices.get(deviceId);
-            if (entry?.ready) {
-                publish(deviceId, sample);
-                return;
-            }
-            if (entry) {
-                entry.sample = sample;
-                return;
-            }
-            const pending = { ready: false, sample };
-            devices.set(deviceId, pending);
-            client.publish('v1/gateway/connect', JSON.stringify({ device: deviceId, type: 'smart_switch' }),
-                { qos: 1 }, (error) => {
-                    if (devices.get(deviceId) !== pending) return;
-                    if (error || !client.connected) {
-                        devices.delete(deviceId);
-                        return;
-                    }
-                    pending.ready = true;
-                    publish(deviceId, pending.sample);
-                    delete pending.sample;
-                    if (deviceId === DEVICE) publishReportedState();
-                });
+            announce(deviceId, { ts: timestamp, values: payload });
         },
         close() {
             devices.clear();

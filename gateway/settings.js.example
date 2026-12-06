@@ -7,6 +7,7 @@ module.exports = {
     uiHost: process.env.GATEWAY_LAN_IP,
     uiPort: 1880,
     flowFile: 'flows.json',
+    functionGlobalContext: { startThingsBoard: require('./thingsboard').start },
     credentialSecret: auth.credentialSecret,
     adminAuth: {
         type: 'credentials',

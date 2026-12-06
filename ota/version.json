@@ -1,0 +1,10 @@
+{
+  "schema_version": 1,
+  "device_type": "smart_switch",
+  "hardware_id": "esp32s3-n16r8",
+  "version": "1.1.0",
+  "size_bytes": 842944,
+  "sha256": "3738167e8f6e99041409ab3fb7ad89120745045e1141deef69e48b08797ed25a",
+  "changelog": "Telemetry every two seconds.",
+  "firmware_url": "https://github.com/zronin-189/IoT_Smart_Home/releases/download/v1.1.0/firmware-esp32s3-n16r8-1.1.0.bin"
+}

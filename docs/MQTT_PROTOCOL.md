@@ -72,3 +72,5 @@ QoS là mục tiêu. Ghi lại QoS quan sát được khi chọn và kiểm th�
 - ESP dùng phiên MQTT không tích lũy lệnh khi offline trong MVP. Sau reconnect, ESP publish lại `info`, `state`, `status`. Gateway dùng `last_seen` và trạng thái kết nối broker để phát hiện dữ liệu cũ; trạng thái trên UI dựa vào phản hồi xác nhận của ESP.
 - Gateway gắn thời điểm nhận nếu ESP chưa có đồng hồ đồng bộ. `uptime_s` đo thời gian từ lúc boot và `seq` có thể quay về đầu sau reboot. Nhiệt độ, độ ẩm và công suất trong mock là giá trị mô phỏng; RSSI và uptime lấy từ thiết bị.
 - Device ID dài 1–32 ký tự ASCII gồm chữ, số, `_` hoặc `-`; firmware dùng ID đó trong topic và MQTT Client ID. Mặc định trên board hiện tại là `SW01`.
+
+- Từ firmware 1.2.0, telemetry có thể gửi thêm `mqtt_uptime_s`, số giây kể từ lần MQTT sẵn sàng gần nhất. Giá trị là số nguyên không âm và không lớn hơn `uptime_s`. Gateway giữ trường này khi chuyển tiếp telemetry.

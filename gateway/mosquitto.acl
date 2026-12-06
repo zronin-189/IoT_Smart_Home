@@ -1,5 +1,13 @@
 user esp
 topic write home/SW01/telemetry
+topic read home/SW01/cmd
+topic write home/SW01/state
+topic write home/SW01/status
+topic write home/SW01/ack
 
 user gateway
 topic read home/+/telemetry
+topic write home/SW01/cmd
+topic read home/SW01/state
+topic read home/SW01/status
+topic read home/SW01/ack

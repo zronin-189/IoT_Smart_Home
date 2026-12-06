@@ -1,7 +1,9 @@
 #include <Arduino.h>
 #include <WiFi.h>
 #include <atomic>
+#include <cJSON.h>
 #include <esp_timer.h>
+#include <memory>
 #include <mqtt_client.h>
 
 #if __has_include("secrets.local.h")
@@ -12,6 +14,21 @@
 
 namespace {
 constexpr char kTopic[] = "home/SW01/telemetry";
+constexpr char kCommandTopic[] = "home/SW01/cmd";
+constexpr char kStateTopic[] = "home/SW01/state";
+constexpr char kStatusTopic[] = "home/SW01/status";
+constexpr char kAckTopic[] = "home/SW01/ack";
+constexpr size_t kRequestIdSize = 65;
+constexpr size_t kMaxCommandSize = 512;
+struct CommandResult {
+  char id[kRequestIdSize] = {};
+  bool value = false;
+};
+// Accessed only by the ESP-MQTT event task.
+bool switchState = false;
+CommandResult recentCommands[16];
+size_t nextCommand = 0;
+int commandSubscription = -1;
 constexpr uint32_t kSampleIntervalMs = 5000;
 constexpr uint32_t kMinWifiRetryMs = 5000;
 constexpr uint32_t kMaxWifiRetryMs = 30000;
@@ -24,15 +41,93 @@ uint32_t wifiRetryMs = kMinWifiRetryMs;
 uint32_t lastSampleAt = 0;
 uint32_t seq = 0;
 
+void publishControl(const char *topic, const char *payload, bool retain) {
+  if (esp_mqtt_client_enqueue(mqtt, topic, payload, 0, 1, retain, true) < 0) {
+    Serial.println("control MQTT enqueue failed");
+  }
+}
+
+void publishState(const char *requestId = nullptr) {
+  char payload[128];
+  const char *value = switchState ? "true" : "false";
+  if (requestId) {
+    snprintf(payload, sizeof(payload), "{\"switch_state\":%s,\"request_id\":\"%s\"}", value, requestId);
+  } else {
+    snprintf(payload, sizeof(payload), "{\"switch_state\":%s}", value);
+  }
+  publishControl(kStateTopic, payload, true);
+}
+
+void publishAck(const char *id, bool value, const char *error = nullptr) {
+  char payload[164];
+  if (error) {
+    snprintf(payload, sizeof(payload), "{\"request_id\":\"%s\",\"success\":false,\"error\":\"%s\"}", id, error);
+  } else {
+    snprintf(payload, sizeof(payload), "{\"request_id\":\"%s\",\"success\":true,\"switch_state\":%s}",
+             id, value ? "true" : "false");
+  }
+  publishControl(kAckTopic, payload, false);
+}
+
+void handleCommand(const esp_mqtt_event_t &event) {
+  if (event.retain || event.current_data_offset || event.data_len != event.total_data_len ||
+      event.topic_len != sizeof(kCommandTopic) - 1 ||
+      memcmp(event.topic, kCommandTopic, sizeof(kCommandTopic) - 1) != 0 ||
+      event.data_len <= 0 || event.data_len > kMaxCommandSize ||
+      memchr(event.data, '\0', event.data_len)) {
+    return;
+  }
+  char payload[kMaxCommandSize + 1];
+  memcpy(payload, event.data, event.data_len);
+  payload[event.data_len] = '\0';
+  std::unique_ptr<cJSON, decltype(&cJSON_Delete)> command(
+      cJSON_ParseWithLengthOpts(payload, event.data_len + 1, nullptr, true), cJSON_Delete);
+  if (!cJSON_IsObject(command.get())) return;
+  const cJSON *idField = cJSON_GetObjectItemCaseSensitive(command.get(), "request_id");
+  const char *id = cJSON_GetStringValue(idField);
+  constexpr char allowed[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-";
+  if (!id || !*id || strlen(id) >= kRequestIdSize || strspn(id, allowed) != strlen(id)) return;
+
+  const cJSON *action = cJSON_GetObjectItemCaseSensitive(command.get(), "action");
+  const cJSON *value = cJSON_GetObjectItemCaseSensitive(command.get(), "value");
+  const cJSON *schema = cJSON_GetObjectItemCaseSensitive(command.get(), "schema_version");
+  if (!cJSON_IsString(action) || strcmp(action->valuestring, "set_switch") ||
+      !cJSON_IsBool(value) || (schema && (!cJSON_IsNumber(schema) || schema->valuedouble != 1))) {
+    publishAck(id, false, "invalid_command");
+    return;
+  }
+  const bool requested = cJSON_IsTrue(value);
+  for (const auto &result : recentCommands) {
+    if (strcmp(result.id, id) == 0) {
+      publishAck(id, result.value, requested == result.value ? nullptr : "request_id_conflict");
+      return;
+    }
+  }
+  switchState = requested;
+  strcpy(recentCommands[nextCommand].id, id);
+  recentCommands[nextCommand].value = switchState;
+  nextCommand = (nextCommand + 1) % (sizeof(recentCommands) / sizeof(recentCommands[0]));
+  publishState(id);
+  publishAck(id, switchState);
+}
+
 void onMqttEvent(void *, esp_event_base_t, int32_t event, void *eventData) {
+  const auto *mqttEvent = static_cast<const esp_mqtt_event_t *>(eventData);
   if (event == MQTT_EVENT_CONNECTED) {
     mqttConnected.store(true);
+    commandSubscription = esp_mqtt_client_subscribe(mqtt, kCommandTopic, 1);
     Serial.println("mqtt connected");
+  } else if (event == MQTT_EVENT_SUBSCRIBED && commandSubscription >= 0 &&
+             mqttEvent->msg_id == commandSubscription) {
+    publishState();
+    publishControl(kStatusTopic, "{\"online\":true}", true);
+  } else if (event == MQTT_EVENT_DATA && commandSubscription >= 0) {
+    handleCommand(*mqttEvent);
   } else if (event == MQTT_EVENT_DISCONNECTED) {
     mqttConnected.store(false);
+    commandSubscription = -1;
     Serial.println("mqtt disconnected");
   } else if (event == MQTT_EVENT_ERROR) {
-    const auto *mqttEvent = static_cast<const esp_mqtt_event_t *>(eventData);
     const auto *error = mqttEvent ? mqttEvent->error_handle : nullptr;
     if (error && error->error_type == MQTT_ERROR_TYPE_CONNECTION_REFUSED) {
       Serial.printf("mqtt broker refused code=%d\n", error->connect_return_code);
@@ -53,6 +148,10 @@ void startMqtt() {
   config.network_timeout_ms = 1500;
   config.reconnect_timeout_ms = 5000;
   config.keepalive = 20;
+  config.lwt_topic = kStatusTopic;
+  config.lwt_msg = "{\"online\":false}";
+  config.lwt_qos = 1;
+  config.lwt_retain = 1;
   mqtt = esp_mqtt_client_init(&config);
   if (!mqtt) {
     Serial.println("mqtt init failed");
@@ -93,7 +192,7 @@ void publishTelemetry() {
 
 void setup() {
   Serial.begin(115200);
-  Serial.println("SMART_HOME_PHASE2_BOOT");
+  Serial.println("SMART_HOME_PHASE3_BOOT");
   configured = strcmp(WIFI_SSID, "YOUR_WIFI_SSID") != 0 &&
                strcmp(MQTT_HOST, "YOUR_GATEWAY_LAN_IP") != 0 &&
                strcmp(MQTT_PASSWORD, "YOUR_MQTT_PASSWORD") != 0;

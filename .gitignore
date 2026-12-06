@@ -1,0 +1,14 @@
+/.agent/
+/.agent-tmp/
+/.pio-core/
+.pio/
+
+.env
+.env.*
+!.env.example
+secrets.local.h
+flows_cred.json
+*.key
+*.pem
+
+*.log

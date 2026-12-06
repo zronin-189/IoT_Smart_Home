@@ -1,0 +1,8 @@
+[
+  {"id":"phase1","type":"tab","label":"Gateway Phase 1"},
+  {"id":"lan-broker","type":"mqtt-broker","name":"LAN broker","broker":"${GATEWAY_LAN_IP}","port":"1883","clientid":"","usetls":false,"protocolVersion":"4","keepalive":"60","cleansession":true},
+  {"id":"telemetry-in","type":"mqtt in","z":"phase1","name":"Telemetry SW01","topic":"home/SW01/telemetry","qos":"1","datatype":"utf8","broker":"lan-broker","x":160,"y":100,"wires":[["decode-json"]]},
+  {"id":"decode-json","type":"json","z":"phase1","name":"","property":"payload","action":"obj","pretty":false,"x":340,"y":100,"wires":[["telemetry-debug"]]},
+  {"id":"telemetry-debug","type":"debug","z":"phase1","name":"Telemetry đã giải mã","active":true,"tosidebar":true,"console":true,"complete":"payload","targetType":"msg","x":550,"y":100,"wires":[]},
+  {"id":"gateway-dashboard","type":"ui-base","name":"Smart Home","path":"/dashboard","includeClientData":true}
+]

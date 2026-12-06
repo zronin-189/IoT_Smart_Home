@@ -2,6 +2,7 @@
 /.agent-tmp/
 /.pio-core/
 .pio/
+/gateway/mqtt/
 
 .env
 .env.*

@@ -1,0 +1,5 @@
+user esp
+topic write home/SW01/telemetry
+
+user gateway
+topic read home/+/telemetry

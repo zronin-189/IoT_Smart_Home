@@ -23,4 +23,4 @@ This repository contains the Node-RED flow and the ThingsBoard Cloud dashboard c
 3. Demonstrate one local and one ThingsBoard command, checking that the reported state follows the device response.
 4. Explain that SW01/SW02 are virtual for this demo. Do not present the simulation as proof of a physical relay, real WAN outage, or gateway-independent switching.
 
-The ThingsBoard export was captured from dashboard `SW01`; importing it into a different tenant may require reconnecting the device alias and checking widget permissions. A fresh-tenant rebuild has not been performed.
+The ThingsBoard export was captured from dashboard `SW01`; importing it into a different tenant may require reconnecting the device alias and checking widget permissions. The team uses the existing shared tenant. A fresh-tenant restore is outside the Phase 7 acceptance scope approved by the project owner.

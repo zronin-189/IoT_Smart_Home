@@ -37,7 +37,7 @@ Last updated: 2026-12-07. The main roadmap is `SMART_HOME_IOT_IMPLEMENTATION_PLA
 | T15 | Wrong OTA hash/model or interrupted download | PASS (historical fault injection) | Phase 5B.4 records rejection of invalid model/hash and interrupted stream with prior boot metadata preserved. |
 | T16 | OTA rollback/recovery | UNRESOLVED | Automatic rollback was not verified; USB recovery evidence and current limitation must remain in the final report. |
 | T17 | Android screen-off operation | NOT RUN | No screen-off/background soak was performed in Phase 7. |
-| T18 | Continuous soak for at least one hour | NOT RUN | No one-hour Phase 7 soak or uptime/disconnect/error-rate collection was run. |
+| T18 | Continuous soak for at least one hour | RUNNING | A 20-second smoke received 10 SW01 samples with no `seq` gaps and 5/5 HTTP checks. A one-hour background run is active on Termux with 30-second MQTT/Node-RED probes. Final metrics are not yet available. |
 | T19 | Local schedule and scene while cloud is offline | PASS (simulation) | `gateway/scripts/check-phase6-integration.cjs` verifies local command, actual schedule Function output and sequential scene with cloud status offline and LAN/devices simulated online. |
 | T20 | Physical switch state integration | NOT APPLICABLE YET | Current presentation devices are virtual. Requires agreed real switch/firmware integration in Phase 8. |
 | T21 | Gateway loss while switch remains independently usable | NOT APPLICABLE YET | No physical switch/firmware behavior is present to test; defer to Phase 8. |
@@ -59,6 +59,8 @@ node gateway/scripts/check-ota-control.cjs
 Current Phase 7 results are recorded in `.agent/phase7-checks.md` and `docs/PROGRESS.md`. These commands execute local simulation/checker code; they do not substitute for an Android screen-off soak, WAN outage, or physical relay test.
 
 `env PLATFORMIO_CORE_DIR="$PWD/.agent/pio-core" pio run -j 6 -d firmware` completed successfully for all six PlatformIO environments on 2026-12-07. This compiled firmware only; it did not flash or execute firmware on a board.
+
+The passive soak utility is `gateway/scripts/soak-local-mqtt.cjs`. It reads the gateway credential from Termux without printing it, subscribes as the LAN gateway user to telemetry, and polls the Node-RED flow API. It sends no command, does not modify router settings, and writes a summary JSON only after its duration ends.
 
 ## Known limits
 

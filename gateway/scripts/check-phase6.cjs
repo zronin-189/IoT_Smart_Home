@@ -7,7 +7,8 @@ const flows = JSON.parse(fs.readFileSync('gateway/flows.json', 'utf8'));
 const byId = id => flows.find(node => node.id === id);
 const pages = flows.filter(node => node.type === 'ui-page' && node.ui === 'gateway-dashboard')
     .sort((a, b) => a.order - b.order);
-assert.deepEqual(pages.map(page => page.name), ['Tổng quan', 'Thiết bị', 'OTA', 'Hệ thống']);
+assert.deepEqual(pages.filter(page => page.order <= 4).map(page => page.name), ['Tổng quan', 'Thiết bị', 'OTA', 'Hệ thống']);
+assert.equal(pages.find(page => page.id === 'r0-iot-page')?.name, 'Topology (MOCK)');
 assert.equal(byId('telemetry-page').path, '/devices');
 assert.equal(byId('ota-group').page, 'ota-page');
 for (const group of flows.filter(node => node.type === 'ui-group' && node.page)) {

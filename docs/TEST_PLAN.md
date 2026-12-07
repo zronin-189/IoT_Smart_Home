@@ -76,3 +76,20 @@ The passive soak utility is `gateway/scripts/soak-local-mqtt.cjs`. It reads the 
 - The editor/dashboard are LAN-only but currently have no login; do not expose port 1880 to the public Internet.
 - The home router WAN outage, phone 4G hotspot fallback, and real relay behavior remain unverified. The owner accepts T17 based on successful telemetry during the observed screen-off portion and Android smart operation, but a continuous full-hour screen-off interval was not directly measured.
 - The bootloader's pending-reset fallback is verified on hardware. The app-level `verifyOta() == false` first-boot rejection path is still unresolved; do not treat that specific path as verified.
+
+## R0-IOT mock addendum — 2026-12-07
+
+These results are additional to T01–T21. They validate only local software fixtures; none is evidence that four physical ESP32 boards, an ESP-NOW link, a live ThingsBoard tenant, or real channels have been commissioned.
+
+| ID | Scenario | Result | Evidence / limitation |
+|---|---|---|---|
+| R-01 | Existing prototype regression | PASS (local simulation) | Phase 4/6/OTA/schedule/scene/event checkers remained green after the mock-only extension. No hardware/runtime deployment in this run. |
+| R-25 | Four logical devices / three MQTT clients, mixed capabilities | PASS (MOCK) | `check-r0-iot-routing.cjs` asserts four identities, exactly three direct client IDs and one child relationship; fixtures include switch-only, sensor-only and mixed nodes. |
+| R-26 | Multi-channel command and legacy v1 compatibility | PASS (MOCK) | `check-r0-iot-contract.cjs` verifies v1 command/telemetry and v1.1 channel command/ACK; unknown and missing channels reject. BENCH portion NOT_RUN. |
+| R-27 | Child telemetry/state over physical parent link | NOT_RUN | No MCU-to-MCU link test; protocol and parent mapping are still unconfirmed by EMB. |
+| R-28 | Local/cloud RPC to physical child | NOT_RUN | Only local mock mapping tested. |
+| R-29 | Child link loss while parent stays online | PASS (MOCK) | Routing checker separates child-link fault; child becomes unreachable and no success ACK is synthesized. |
+| R-30 | Parent MQTT loss/reboot with child retained-online state | PASS (MOCK) | Parent-down makes child unreachable; NODE01 and NODE03 remain online. Real reconnect/handshake not tested. |
+| R-33 | Capability revision, malformed info, unknown node/channel and ACL | NOT_RUN | Unknown/malformed channels are covered by contract checks; capability-change approval and broker ACL for four devices are not implemented/tested. |
+| R-34 | Hierarchical room/node/channel dashboard and partial failures | NOT_RUN | Home/Room/Node/Channel mock page and channel command were checked statically/in-process; stale/unknown dashboard states and scene partial failure across four nodes remain to test. |
+| R-35 | Energy fixture and coverage | NOT_RUN | No energy-channel fixture/calculation added; real meter and energy scope are unknown. |

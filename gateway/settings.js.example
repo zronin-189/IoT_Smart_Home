@@ -16,6 +16,7 @@ module.exports = {
         deviceRegistry: require('./switch-control').devices,
         createOtaControl: require('./ota-control').create,
         createSwitchControl: require('./switch-control').create,
+        createR0IotMock: require('./r0-iot-mock').createMock,
         scheduleControl: require('./schedule-control'),
     },
     credentialSecret: auth.credentialSecret,

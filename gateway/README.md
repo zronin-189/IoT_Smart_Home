@@ -10,6 +10,8 @@ Chạy `sh scripts/gateway.sh start` để khởi động broker và Node-RED. X
 
 Editor mở ở `http://LAN_IP:1880/`, Dashboard ở `http://LAN_IP:1880/dashboard/overview`. Dùng các trang **Tổng quan**, **Thiết bị**, **OTA** và **Hệ thống** trong menu điều hướng. Node-RED không yêu cầu đăng nhập và chỉ bind vào địa chỉ Wi-Fi LAN của điện thoại; mọi người cùng mạng có thể mở Editor, dashboard và API. Không chuyển tiếp cổng 1880 ra Internet. Flow kiểm tra JSON từ `home/+/telemetry`, lấy Device ID từ topic và gắn timestamp khi nhận. Trong Editor, mở sidebar Debug và chọn **Telemetry đã kiểm tra**. Dashboard hiển thị số thiết bị online, trạng thái gateway/cloud, `seq` mới nhất, biểu đồ nhiệt độ, điều khiển SW01 và thao tác OTA.
 
+Flow export cũng có trang **Topology (MOCK)** theo Home → Room → Node → Channel. Trang này chỉ chạy fixture cục bộ, được gắn nhãn MOCK và nút điều khiển chỉ đổi state giả lập; nó không publish MQTT, không điều khiển ESP32 và không ghi lên ThingsBoard. Chưa triển khai trang này lên Termux trong checkpoint R0-IOT.
+
 Trong nhóm **Công tắc ảo**, nút **Bật** và **Tắt** gửi lệnh riêng. **Trạng thái SW01** hiển thị dữ liệu thật từ ESP và tình trạng lệnh gần nhất. Gateway chờ tối đa 3 giây cho ACK trùng ID. Khi hết thời gian, trạng thái báo gần nhất vẫn có thể thay đổi nếu ESP đã áp dụng lệnh và gateway đã nhận bản tin `state`.
 
 Trang **Hệ thống** hiển thị tối đa 10 event gần nhất của lệnh công tắc. Mỗi lệnh có dòng `request` và dòng `result` cùng `request_id`, thiết bị, nguồn lệnh và thời gian UTC. Gateway giữ tối đa 50 event trong RAM; lịch sử bị xóa khi Node-RED khởi động lại hoặc deploy lại flow.

@@ -8,6 +8,7 @@
 ## Checkpoint R0-IOT — 2026-12-07
 
 - Roadmap v0.2 được đặt tại [`REAL_SMART_HOME_IMPLEMENTATION_ROADMAP.md`](../REAL_SMART_HOME_IMPLEMENTATION_ROADMAP.md); SHA-256 `054e99f47b02ae6fde75e2bf4278f43f043e0b6e11f04011259ff6bc82f21632` khớp file đã khôi phục ở Downloads. Giữ nguyên roadmap prototype cũ làm tham chiếu. Trạng thái Git trước thay đổi có README người dùng sửa và tài liệu handoff chưa commit; không ghi đè.
+- **Mã checkpoint R0-IOT:** `ecc23a6` (`feat(r0-iot): add mock multi-node gateway prototype`), đã đẩy lên `origin/feat/phase6-7-validation-20261207`.
 - R0.1 PASS: đối chiếu contract, firmware, settings, flow, ACL, progress/test. Device Registry hiện là SW01/SW02 tĩnh; Node-RED flow có topic wildcard nhưng UI/OTA/schedule vẫn hard-code SW01/SW02; ThingsBoard adapter/RPC hiện xử lý `switch_state` và tham số boolean. ACL live còn giới hạn SW01/SW02.
 - R0-I1 PASS (DRAFT, chưa freeze/chưa được EMB duyệt): thêm dual validator giữ contract legacy v1 và draft channel v1.1; fixtures/checker bao gồm metadata capability, telemetry/quality, state, command/ACK, duplicate/unknown/missing channel. Không sửa firmware parser.
 - R0-I2 PASS (MOCK): bốn logical node fixture NODE01–04, ba client ID giả lập cho ba direct node, NODE02 làm parent fixture của NODE04. Registry allowlist khám phá metadata firmware/hardware, nhưng từ chối thay đổi capability/topology nếu chưa được duyệt. Mock forwarder giữ topic/device/request ID child, từ chối giả danh và kiểm tra riêng child link loss/parent MQTT loss; không sửa ACL thật hoặc thông tin board thực.

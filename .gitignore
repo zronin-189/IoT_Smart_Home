@@ -3,6 +3,7 @@
 /.pio-core/
 .pio/
 /gateway/mqtt/
+/gateway/context/
 
 .env
 .env.*

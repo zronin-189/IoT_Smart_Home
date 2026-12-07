@@ -43,6 +43,8 @@ QoS là mục tiêu. Ghi lại QoS quan sát được khi chọn và kiểm th�
 {"request_id":"cmd-001","action":"set_switch","value":true,"source":"local_dashboard"}
 ```
 
+`source` ghi nguồn yêu cầu để gateway đưa vào log và state; các nguồn hiện dùng gồm `local_dashboard`, `daily_schedule`, `local_scene` và `thingsboard_rpc`.
+
 `ack`
 
 ```json

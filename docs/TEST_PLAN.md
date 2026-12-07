@@ -1,0 +1,69 @@
+# Smart Home IoT — Test Plan and Evidence
+
+Last updated: 2026-12-07. The main roadmap is `SMART_HOME_IOT_IMPLEMENTATION_PLAN.md`, section 8. This file separates observed results from simulations and tests not run. Thresholds in the roadmap are targets, not guarantees.
+
+## Verified environment
+
+- `[verified: docs/PROGRESS.md and Termux runtime]` Android/Termux gateway; Node-RED 5.0.10, Node.js 24.22.3, Mosquitto 2.1.4, FlowFuse Dashboard 1.38.0.
+- `[verified: live Dashboard]` SW01 reports firmware 1.3.0; ThingsBoard Cloud EU and MQTT LAN currently show connected.
+- `[verified: user]` Current presentation endpoints are virtual/simulated. Do not present their results as physical relay measurements.
+- `[verified: user]` Router WAN state cannot be confirmed; no router outage was attempted in this validation.
+
+## Method and metrics
+
+- For gateway-local latency, use the Node-RED `switch-control.js` elapsed time from command publish to matching ACK on the same gateway clock. Do not mix it with browser-to-cloud observation time.
+- Include failed requests in success-rate denominators. A timeout is not evidence that a command was not applied.
+- Calculate p95 only from the raw sample list. The historical Phase 3 notes preserve sample count, min, median and max, but not the full list; p95 is therefore `NOT COMPUTED`.
+- Keep cloud-down mocks, simulated devices, live LAN UI, ThingsBoard Cloud and physical hardware as distinct evidence environments.
+
+## Roadmap test matrix
+
+| ID | Scenario | Result | Evidence / limitation |
+|---|---|---|---|
+| T01 | MQTT local publish/subscribe | PASS (historical) | Phase 1 `check-mqtt.sh` round-trip and ACL evidence is recorded in project progress. Script remains at `gateway/scripts/check-mqtt.sh`; do not run it against an already-running broker. |
+| T02 | Continuous telemetry for at least 10 minutes | PASS (historical) | Phase 2B check records 140/140 samples matching seq 116–255 over 696 seconds. This is previous device/cloud evidence. |
+| T03 | ThingsBoard telemetry | PASS (historical/live) | Phase 6.2 dashboard showed SW01 `switch_state` updates and history; the current live dashboard reports cloud connected. |
+| T04 | Ten local control commands | PASS (historical) | Phase 3 check records 10/10 matching ACKs; gateway-to-ACK latency min 141 ms, median 412.5 ms, max 1557 ms. Raw values and p95 are unavailable here. |
+| T05 | Ten remote ThingsBoard commands | PASS (historical) | Phase 3 check records 10 unique ACK IDs, 0 recorded failures; gateway-to-ACK min 103 ms, median 412 ms, max 1336 ms. Raw values and p95 are unavailable here. |
+| T06 | Two dashboards control in sequence | PASS (historical) | Phase 3 record confirms local/ThingsBoard state synchronization and confirmed reported state; current remote API behavior is covered by Phase 4 checker. |
+| T07 | Internet unavailable while LAN remains | PASS (simulation only) | Phase 6.6 integration checker keeps virtual LAN/device handlers available while cloud adapter is offline. Actual router WAN loss is unresolved. |
+| T08 | Device Wi-Fi loss and reconnect | PARTIAL | Offline/unknown/stale and reconnect logic passes Phase 4 simulation; real Wi-Fi loss/reconnect is not re-run in this Phase 7 session. |
+| T09 | Broker/Node-RED restart and recovery | PASS (historical + simulation) | User restarted Node-RED after Phase 6.3 and API/Dashboard returned 200; Phase 4 checker covers restart/reconnect behavior. |
+| T10 | Invalid payload and duplicate command | PASS (simulation) | Phase 3 control test and Phase 4 checker cover schema rejection, duplicate/mismatched ACK and device isolation. |
+| T11 | Device offline or ACK timeout | PASS (simulation + prior runtime) | Phase 3 records Dashboard timeout/offline behavior; current checkers cover timeout and ACK correlation. |
+| T12 | Two Device IDs remain isolated | PASS (simulation + historical runtime) | Phase 4 checker verifies registry routing; prior phase record observed SW01 active while SW02 was offline. |
+| T13 | OTA with no newer version | PASS (prior live UI) | Dashboard OTA check reported SW01 already current; no install or reboot was requested. |
+| T14 | Valid OTA | PASS (historical) | Phase 5B.4/5B.5 records OTA version transitions and image verification. Treat as prior project evidence; not repeated here. |
+| T15 | Wrong OTA hash/model or interrupted download | PASS (historical fault injection) | Phase 5B.4 records rejection of invalid model/hash and interrupted stream with prior boot metadata preserved. |
+| T16 | OTA rollback/recovery | UNRESOLVED | Automatic rollback was not verified; USB recovery evidence and current limitation must remain in the final report. |
+| T17 | Android screen-off operation | NOT RUN | No screen-off/background soak was performed in Phase 7. |
+| T18 | Continuous soak for at least one hour | NOT RUN | No one-hour Phase 7 soak or uptime/disconnect/error-rate collection was run. |
+| T19 | Local schedule and scene while cloud is offline | PASS (simulation) | `gateway/scripts/check-phase6-integration.cjs` verifies local command, actual schedule Function output and sequential scene with cloud status offline and LAN/devices simulated online. |
+| T20 | Physical switch state integration | NOT APPLICABLE YET | Current presentation devices are virtual. Requires agreed real switch/firmware integration in Phase 8. |
+| T21 | Gateway loss while switch remains independently usable | NOT APPLICABLE YET | No physical switch/firmware behavior is present to test; defer to Phase 8. |
+
+## Current regression commands
+
+Run from repository root:
+
+```sh
+node gateway/scripts/check-phase4.cjs
+node gateway/scripts/check-phase6.cjs
+node gateway/scripts/check-scene.cjs
+node gateway/scripts/check-schedule.cjs
+node gateway/scripts/check-event-log.cjs
+node gateway/scripts/check-phase6-integration.cjs
+node gateway/scripts/check-ota-control.cjs
+```
+
+Current Phase 7 results are recorded in `.agent/phase7-checks.md` and `docs/PROGRESS.md`. These commands execute local simulation/checker code; they do not substitute for an Android screen-off soak, WAN outage, or physical relay test.
+
+`env PLATFORMIO_CORE_DIR="$PWD/.agent/pio-core" pio run -j 6 -d firmware` completed successfully for all six PlatformIO environments on 2026-12-07. This compiled firmware only; it did not flash or execute firmware on a board.
+
+## Known limits
+
+- Android phone gateway is a single point of failure; Android background restrictions and power loss may stop the services.
+- Cloud history is not buffered while ThingsBoard is unavailable.
+- The editor/dashboard are LAN-only but currently have no login; do not expose port 1880 to the public Internet.
+- The home router WAN outage, phone 4G hotspot fallback, screen-off soak, and real relay behavior remain unverified in this run.
+- OTA automatic rollback is not claimed unless later evidence proves it.

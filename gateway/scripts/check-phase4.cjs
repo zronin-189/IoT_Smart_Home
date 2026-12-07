@@ -21,8 +21,13 @@ const globals = new Map([
     ['startThingsBoard', (status, command) => createAdapter('test', status, () => client, command)],
 ]);
 const context = new Map();
+const flowContext = new Map();
+const flow = {
+    get: key => flowContext.get(key),
+    set: (key, value) => flowContext.set(key, value),
+};
 const node = { send([command]) { if (command) commands.push(command); }, status() {}, log() {} };
-const run = (code, msg) => Function('global', 'context', 'node', 'msg', code)(globals, context, node, msg);
+const run = (code, msg) => Function('global', 'context', 'flow', 'node', 'msg', code)(globals, context, flow, node, msg);
 const receive = (id, kind, data, retain = false) =>
     run(router.func, { topic: `home/${id}/${kind}`, payload: JSON.stringify(data), retain });
 const presence = id => context.get('devices').get(id).status;

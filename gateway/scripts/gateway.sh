@@ -45,7 +45,7 @@ JS
             echo "$!" > mqtt/broker.pid
         fi
         if ! running red "$red_pattern"; then
-            nohup ./node_modules/.bin/node-red --userDir "$PWD" --settings "$PWD/settings.js.example" > mqtt/node-red.log 2>&1 &
+            TZ=Asia/Ho_Chi_Minh nohup node node_modules/node-red/red.js --userDir "$PWD" --settings "$PWD/settings.js.example" > mqtt/node-red.log 2>&1 &
             echo "$!" > mqtt/red.pid
         fi
         sleep 3

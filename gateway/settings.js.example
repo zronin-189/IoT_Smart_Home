@@ -1,5 +1,4 @@
 const fs = require('node:fs');
-const bcrypt = require('bcryptjs');
 
 const auth = JSON.parse(fs.readFileSync(`${__dirname}/mqtt/editor.json`, 'utf8'));
 
@@ -7,27 +6,17 @@ module.exports = {
     uiHost: process.env.GATEWAY_LAN_IP,
     uiPort: 1880,
     flowFile: 'flows.json',
+    contextStorage: {
+        default: 'memoryOnly',
+        memoryOnly: { module: 'memory' },
+        file: { module: 'localfilesystem' },
+    },
     functionGlobalContext: {
         startThingsBoard: require('./thingsboard').start,
         deviceRegistry: require('./switch-control').devices,
         createOtaControl: require('./ota-control').create,
         createSwitchControl: require('./switch-control').create,
+        scheduleControl: require('./schedule-control'),
     },
     credentialSecret: auth.credentialSecret,
-    adminAuth: {
-        type: 'credentials',
-        users: [{ username: 'admin', password: auth.hash, permissions: '*' }],
-    },
-    httpNodeAuth: { user: 'admin', pass: auth.hash },
-    dashboard: {
-        ioMiddleware(socket, next) {
-            const [scheme, encoded] = (socket.request.headers.authorization || '').split(' ');
-            const decoded = scheme === 'Basic' && encoded ? Buffer.from(encoded, 'base64').toString() : '';
-            if (decoded.startsWith('admin:') && bcrypt.compareSync(decoded.slice(6), auth.hash)) {
-                next();
-                return;
-            }
-            next(new Error('Unauthorized'));
-        },
-    },
 };

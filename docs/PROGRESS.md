@@ -3,7 +3,7 @@
 ## Điểm tiếp tục hiện tại — 2026-12-07
 
 - **Trạng thái:** Phase 0–6 đã hoàn tất theo các checkpoint ghi bên dưới. T16 Phase 7 PASS cho trường hợp bootloader phát hiện app còn `PENDING_VERIFY` sau reset và tự fallback; đường app tự báo verification-fail vẫn unresolved. Xem `docs/TEST_PLAN.md` và `.agent/phase7-rollback-checks.md`.
-- **Repo:** `/home/alberttochiro/Documents/Codex/PRJ/SmartHome`, nhánh `feat/phase6-7-validation-20261207`, HEAD `49e96a9` (`docs(phase7): record hardware recovery evidence and shared tenant scope`). Remote nhánh trỏ cùng commit tại lần kiểm tra hiện tại.
+- **Repo:** `/home/alberttochiro/Documents/Codex/PRJ/SmartHome`, nhánh `feat/phase6-7-validation-20261207`. Checkpoint này dựa trên `49e96a9` và đã được đẩy lên nhánh; xem `git log -1` để biết commit mới nhất.
 - **Thay đổi người dùng cần giữ:** `README.md` đang có chỉnh sửa chưa commit; không ghi đè, stage hoặc commit file này.
 - **Phần cứng cuối lượt:** ESP32-S3 revision v0.2 trên `/dev/ttyACM0`; bootloader rollback-enabled được ghi và verify tại offset `0x0000`. App0 1.3.0 là boot target; app1 chứa test image có trạng thái `ABORTED` và không được chọn.
 - **Bản sao an toàn:** `.agent/phase7-rollback-full-before.bin`, đọc đủ 16 MiB flash trước khi thử, quyền `600`. File chứa cả dữ liệu flash riêng tư; chỉ dùng khôi phục cục bộ nếu cần, tuyệt đối không commit/in nội dung.

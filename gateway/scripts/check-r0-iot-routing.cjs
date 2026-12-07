@@ -1,11 +1,25 @@
 const assert = require('node:assert/strict');
 const { createMock } = require('../r0-iot-mock');
+const { authorize } = require('../r0-iot-acl');
 
 const mock = createMock();
 assert.equal(mock.registry.size, 4);
 assert.equal(mock.clients.size, 3);
 assert.deepEqual([...mock.clients.keys()], ['NODE01', 'NODE02', 'NODE03']);
 assert.equal(mock.registry.get('NODE04').info.parent_id, 'NODE02');
+assert.equal(authorize('NODE01', 'publish', 'home/NODE01/telemetry', mock.registry), true);
+assert.equal(authorize('NODE01', 'publish', 'home/NODE04/telemetry', mock.registry), false);
+assert.equal(authorize('NODE01', 'subscribe', 'home/NODE02/cmd', mock.registry), false);
+assert.equal(authorize('NODE02', 'publish', 'home/NODE04/telemetry', mock.registry), true);
+assert.equal(authorize('NODE02', 'subscribe', 'home/NODE04/cmd', mock.registry), true);
+assert.equal(authorize('NODE02', 'subscribe', 'home/NODE04/ota/cmd', mock.registry), false);
+assert.equal(authorize('NODE03', 'publish', 'home/NODE04/telemetry', mock.registry), false);
+assert.equal(authorize('gateway', 'publish', 'home/NODE04/cmd', mock.registry), true);
+assert.equal(authorize('gateway', 'subscribe', 'home/NODE04/ack', mock.registry), true);
+assert.equal(authorize('gateway', 'publish', 'home/NODE01/ota/cmd', mock.registry), true);
+assert.equal(authorize('gateway', 'publish', 'home/NODE04/ota/cmd', mock.registry), false);
+assert.equal(authorize('gateway', 'publish', 'home/NODE04/telemetry', mock.registry), false);
+assert.equal(authorize('NODE01', 'publish', 'home/UNKNOWN/telemetry', mock.registry), false);
 assert.equal(mock.snapshot().totals.nodes, 4);
 assert.equal(mock.snapshot().totals.direct, 3);
 assert.equal(mock.snapshot().totals.child, 1);

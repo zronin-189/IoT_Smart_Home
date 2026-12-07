@@ -90,6 +90,6 @@ These results are additional to T01–T21. They validate only local software fix
 | R-28 | Local/cloud RPC to physical child | NOT_RUN | Only local mock mapping tested. |
 | R-29 | Child link loss while parent stays online | PASS (MOCK) | Routing checker separates child-link fault; child becomes unreachable and no success ACK is synthesized. |
 | R-30 | Parent MQTT loss/reboot with child retained-online state | PASS (MOCK) | Parent-down makes child unreachable; NODE01 and NODE03 remain online. Real reconnect/handshake not tested. |
-| R-33 | Capability revision, malformed info, unknown node/channel and ACL | NOT_RUN | Unknown/malformed channels are covered by contract checks; capability-change approval and broker ACL for four devices are not implemented/tested. |
+| R-33 | Capability revision, malformed info, unknown node/channel and ACL | PASS (MOCK policy; live broker ACL NOT_RUN) | Contract/routing checkers reject unknown IDs/channels and unapproved capability changes; `check-r0-iot-routing.cjs` verifies mock topic permissions. Production Mosquitto ACL remains the SW01/SW02 baseline and was not edited/deployed. |
 | R-34 | Hierarchical room/node/channel dashboard and partial failures | NOT_RUN | Home/Room/Node/Channel mock page and channel command were checked statically/in-process; stale/unknown dashboard states and scene partial failure across four nodes remain to test. |
 | R-35 | Energy fixture and coverage | NOT_RUN | No energy-channel fixture/calculation added; real meter and energy scope are unknown. |

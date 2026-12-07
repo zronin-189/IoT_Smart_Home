@@ -7,6 +7,7 @@ function createMock(fixtures = require('./r0-iot-fixtures')) {
     const childLinks = new Map();
     const pending = new Map();
     const switchStates = new Map();
+    const channelPresence = new Map();
     const events = [];
 
     for (const fixture of fixtures) {
@@ -21,6 +22,19 @@ function createMock(fixtures = require('./r0-iot-fixtures')) {
             displayName: fixture.displayName ?? info.device_id, status: 'unknown',
         });
         switchStates.set(info.device_id, new Map(info.capabilities.switches.map(channel => [channel.id, false])));
+        channelPresence.set(info.device_id, new Map());
+        const presence = channelPresence.get(info.device_id);
+        const declaredChannels = [
+            ...info.capabilities.switches.map(channel => ({ id: channel.id, expected: 'switch' })),
+            ...info.capabilities.sensors.map(channel => ({ id: channel.id, expected: channel.type })),
+            ...info.capabilities.energy.map(channel => ({ id: channel.id, expected: channel.type })),
+        ];
+        for (const channel of declaredChannels) {
+            presence.set(channel.id, {
+                ...(info.channel_presence?.[channel.id] ?? { present: null, detected_kind: null }),
+                expected_kind: channel.expected,
+            });
+        }
     }
 
     for (const [id, entry] of registry) {
@@ -68,6 +82,15 @@ function createMock(fixtures = require('./r0-iot-fixtures')) {
             !isDeepStrictEqual(value.capabilities, entry.info.capabilities)) {
             return { ok: false, error: 'capability_change_requires_approval' };
         }
+        const expectedTypes = new Map([
+            ...entry.info.capabilities.switches.map(channel => [channel.id, 'switch']),
+            ...entry.info.capabilities.sensors.map(channel => [channel.id, channel.type]),
+            ...entry.info.capabilities.energy.map(channel => [channel.id, channel.type]),
+        ]);
+        for (const [channelId, presence] of Object.entries(value.channel_presence ?? {})) {
+            if (presence.present && !expectedTypes.has(channelId)) return { ok: false, error: 'unknown_channel' };
+            channelPresence.get(id).set(channelId, { ...presence, expected_kind: expectedTypes.get(channelId) });
+        }
         entry.info = { ...entry.info, hardware_revision: value.hardware_revision, firmware_version: value.firmware_version };
         return { ok: true, deviceId: id, capabilityRevision: entry.info.capability_revision };
     }
@@ -111,6 +134,8 @@ function createMock(fixtures = require('./r0-iot-fixtures')) {
         if (!checked.ok) return checked;
         if (payload.schema_version !== '1.1') return { ok: false, error: 'mock_requires_multi_channel' };
         if (pending.has(payload.request_id)) return { ok: false, error: 'duplicate_request' };
+        const presence = channelPresence.get(deviceId).get(payload.channel_id);
+        if (presence?.present !== true || presence.detected_kind !== presence.expected_kind) return { ok: false, error: 'channel_unavailable' };
         if (!reachable(deviceId)) return { ok: false, error: 'unreachable' };
         const parentId = entry.info.connection_type === 'indirect' ? entry.info.parent_id : undefined;
         const dispatch = {
@@ -170,8 +195,9 @@ function createMock(fixtures = require('./r0-iot-fixtures')) {
                 hardwareRevision: info.hardware_revision, firmwareVersion: info.firmware_version,
                 capabilityRevision: info.capability_revision,
                 channels: [
-                    ...info.capabilities.switches.map(channel => ({ ...channel, kind: 'switch', state: switchStates.get(id).get(channel.id) })),
-                    ...info.capabilities.sensors.map(channel => ({ ...channel, kind: 'sensor', value: null, quality: 'unavailable' })),
+                    ...info.capabilities.switches.map(channel => ({ ...channel, kind: 'switch', state: switchStates.get(id).get(channel.id), ...presenceView(channelPresence.get(id).get(channel.id)) })),
+                    ...info.capabilities.sensors.map(channel => ({ ...channel, kind: 'sensor', value: null, quality: 'unavailable', ...presenceView(channelPresence.get(id).get(channel.id)) })),
+                    ...info.capabilities.energy.map(channel => ({ ...channel, kind: 'energy', value: null, quality: 'unavailable', ...presenceView(channelPresence.get(id).get(channel.id)) })),
                 ],
             });
         }
@@ -183,6 +209,19 @@ function createMock(fixtures = require('./r0-iot-fixtures')) {
                 online: nodes.filter(node => node.status === 'online').length,
                 unreachable: nodes.filter(node => node.status === 'unreachable' || node.status === 'offline').length,
             }, rooms: [...rooms.values()],
+        };
+    }
+
+    function presenceView(presence = {}) {
+        const present = presence.present;
+        const detectedKind = presence.detected_kind ?? null;
+        const expectedKind = presence.expected_kind ?? null;
+        return {
+            present,
+            detectedKind,
+            expectedKind,
+            presenceStatus: present === false ? 'unplugged' : present !== true ? 'unknown' :
+                detectedKind === expectedKind ? 'connected' : 'type_mismatch',
         };
     }
 

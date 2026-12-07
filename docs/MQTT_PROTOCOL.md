@@ -89,6 +89,14 @@ Ví dụ draft dưới đây dùng `schema_version: "1.1"` cho thông điệp m�
 {"schema_version":"1.1","device_id":"NODE04","capability_revision":1,"device_type":"mixed_board","hardware_revision":"MOCK","firmware_version":"mock-0.1","connection_type":"indirect","parent_id":"NODE02","capabilities":{"switches":[{"id":"SW01","name":"Switch 1"},{"id":"SW02","name":"Switch 2"}],"sensors":[{"id":"TEMP01","type":"temperature","unit":"°C"},{"id":"HUM01","type":"humidity","unit":"%RH"}],"energy":[]}}
 ```
 
+**Draft presence extension (chưa được firmware owner xác nhận):** `channel_presence` là field tùy chọn trong `info`, ánh xạ channel ID đã khai báo tới `present` và nhãn `detected_kind` do firmware tầng dưới nhận dạng. Gateway không nhận raw voltage để tự phân loại, không tự đặt ngưỡng và không thêm/xóa capability khi module cắm/rút. Khi vắng mặt, channel giữ nguyên slot; dashboard hiển thị `unplugged`/`unknown` và khóa điều khiển. Loại phát hiện khác loại capability được đánh dấu `type_mismatch` và cũng khóa điều khiển. Cần chốt tên field, enum và nhịp cập nhật với nhóm firmware trước khi freeze.
+
+Ví dụ ngữ nghĩa minh họa, chưa phải payload firmware đã duyệt:
+
+```json
+{"channel_presence":{"SW01":{"present":true,"detected_kind":"switch"},"SW02":{"present":false,"detected_kind":null}}}
+```
+
 `telemetry` chứa sample theo channel, sequence trong một `boot_id` và chất lượng rõ ràng; không giả số đo cho sensor lỗi:
 
 ```json

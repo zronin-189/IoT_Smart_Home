@@ -3,6 +3,15 @@ const { createMock } = require('../r0-iot-mock');
 const { authorize } = require('../r0-iot-acl');
 
 const mock = createMock();
+const unknownPresenceFixtures = structuredClone(require('../r0-iot-fixtures'));
+delete unknownPresenceFixtures[0].info.channel_presence;
+const unknownPresenceMock = createMock(unknownPresenceFixtures);
+const unknownPresenceSlot = unknownPresenceMock.snapshot().rooms.flatMap(room => room.nodes)
+    .find(node => node.id === 'NODE01').channels.find(channel => channel.id === 'SW01');
+assert.equal(unknownPresenceSlot.presenceStatus, 'unknown');
+assert.equal(unknownPresenceMock.command('NODE01', {
+    schema_version: '1.1', request_id: 'rpc-unknown-presence', action: 'set_switch', channel_id: 'SW01', value: true,
+}).error, 'channel_unavailable');
 assert.equal(mock.registry.size, 4);
 assert.equal(mock.clients.size, 3);
 assert.deepEqual([...mock.clients.keys()], ['NODE01', 'NODE02', 'NODE03']);
@@ -28,11 +37,40 @@ assert.equal(mock.snapshot().rooms.find(room => room.id === 'MOCK_ROOM_B').nodes
 
 const childInfo = mock.publish('NODE02', 'home/NODE04/info', mock.registry.get('NODE04').info);
 assert.deepEqual(childInfo, { ok: true, logicalDeviceId: 'NODE04' });
+const child = mock.snapshot().rooms.flatMap(room => room.nodes).find(node => node.id === 'NODE04');
+const unpluggedSlot = child.channels.find(channel => channel.id === 'SW01');
+assert.equal(unpluggedSlot.presenceStatus, 'unplugged');
+assert.equal(unpluggedSlot.present, false);
+assert.equal(mock.command('NODE04', {
+    schema_version: '1.1', request_id: 'rpc-unplugged', action: 'set_switch', channel_id: 'SW01', value: true,
+}).error, 'channel_unavailable');
+assert.equal(mock.publish('NODE02', 'home/NODE04/info', {
+    ...mock.registry.get('NODE04').info,
+    channel_presence: { SW01: { present: true, detected_kind: 'relay' } },
+}).ok, true);
+const mismatchSlot = mock.snapshot().rooms.flatMap(room => room.nodes).find(node => node.id === 'NODE04').channels.find(channel => channel.id === 'SW01');
+assert.equal(mismatchSlot.presenceStatus, 'type_mismatch');
+assert.equal(mock.command('NODE04', {
+    schema_version: '1.1', request_id: 'rpc-mismatch', action: 'set_switch', channel_id: 'SW01', value: true,
+}).error, 'channel_unavailable');
+assert.equal(mock.publish('NODE02', 'home/NODE04/info', {
+    ...mock.registry.get('NODE04').info,
+    channel_presence: { SW01: { present: true, detected_kind: 'switch' } },
+}).ok, true);
+const repluggedSlot = mock.snapshot().rooms.flatMap(room => room.nodes).find(node => node.id === 'NODE04').channels.find(channel => channel.id === 'SW01');
+assert.equal(repluggedSlot.presenceStatus, 'connected');
+assert.equal(mock.command('NODE04', {
+    schema_version: '1.1', request_id: 'rpc-replugged', action: 'set_switch', channel_id: 'SW01', value: true,
+}).ok, true);
+assert.equal(mock.acknowledge('NODE04', 'NODE02', {
+    schema_version: '1.1', request_id: 'rpc-replugged', channel_id: 'SW01', success: true, switch_state: true,
+}).ok, true);
 assert.equal(mock.publish('NODE02', 'home/NODE04/info', { ...mock.registry.get('NODE04').info, firmware_version: 'mock-0.2' }).ok, true);
 assert.equal(mock.registry.get('NODE04').info.firmware_version, 'mock-0.2');
 assert.equal(mock.publish('NODE02', 'home/NODE04/info', {
     ...mock.registry.get('NODE04').info,
     capabilities: { ...mock.registry.get('NODE04').info.capabilities, switches: [{ id: 'UNAPPROVED', name: 'New switch' }] },
+    channel_presence: {},
 }).error, 'capability_change_requires_approval');
 assert.equal(mock.registry.get('NODE04').info.capabilities.switches[0].id, 'SW01');
 const childSample = { schema_version: '1.1', boot_id: 'boot-c1', seq: 5, simulated: true, sensors: { HUM01: { value: 55, quality: 'valid' } } };
@@ -76,4 +114,4 @@ assert.equal(mock.clients.size, 3);
 assert.throws(() => createMock([
     { info: { ...mock.registry.get('NODE04').info, parent_id: 'UNKNOWN' } },
 ]), /invalid_parent_mapping/);
-console.log('PASS: four logical devices over three MQTT clients; child identity, routing, ACK and parent/child fault isolation');
+console.log('PASS: four logical devices over three MQTT clients; child identity/routing/ACK, plug-unplug slot retention, and parent/child fault isolation');

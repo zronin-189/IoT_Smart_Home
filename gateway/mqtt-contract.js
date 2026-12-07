@@ -53,6 +53,18 @@ function validateInfo(deviceId, value) {
         channelIds.push(channel.id);
     }
     if (new Set(channelIds).size !== channelIds.length) return failure('duplicate_channel');
+    if (value.channel_presence !== undefined) {
+        if (!isObject(value.channel_presence)) return failure('invalid_channel_presence');
+        const knownChannels = new Set(channelIds);
+        for (const [id, presence] of Object.entries(value.channel_presence)) {
+            if (!knownChannels.has(id) || !isObject(presence) ||
+                typeof presence.present !== 'boolean' ||
+                (presence.detected_kind !== null && typeof presence.detected_kind !== 'string')) {
+                return failure('invalid_channel_presence');
+            }
+            if (!presence.present && presence.detected_kind !== null) return failure('invalid_channel_presence');
+        }
+    }
     return { ok: true, revision: 1.1, legacy: false, deviceId, value };
 }
 

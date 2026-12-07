@@ -17,6 +17,10 @@ assert.match(widget.format, /MOCK FIXTURE/);
 assert.match(widget.format, /v-for="room in/);
 assert.match(widget.format, /v-for="node in room\.nodes/);
 assert.match(widget.format, /v-for="channel in node\.channels/);
+assert.match(widget.format, /channel\.presenceStatus/);
+assert.match(widget.format, /channel\.detectedKind/);
+assert.match(widget.format, /presenceStatus !== 'connected'/);
+assert.match(widget.format, /presenceStatus === 'connected' \? \(channel\.state \? 'ON' : 'OFF'\) : 'unknown'/);
 assert.match(widget.format, /r0-iot-command/);
 assert.deepEqual(widget.wires, [[router.id]]);
 assert.deepEqual(router.wires, [[widget.id]]);
@@ -37,6 +41,8 @@ assert.equal(response.topic, 'r0-iot-snapshot');
 assert.equal(response.payload.lastResult, 'NODE04/SW02 ACK simulated');
 const child = response.payload.rooms.flatMap(room => room.nodes).find(nodeEntry => nodeEntry.id === 'NODE04');
 assert.equal(child.channels.find(channel => channel.id === 'SW02').state, true);
+const unpluggedChild = response.payload.rooms.flatMap(room => room.nodes).find(nodeEntry => nodeEntry.id === 'NODE04');
+assert.equal(unpluggedChild.channels.find(channel => channel.id === 'SW01').presenceStatus, 'unplugged');
 
 const denied = Function('global', 'context', 'msg', router.func)(global, context, {
     topic: 'r0-iot-command', payload: { deviceId: 'NODE03', channelId: 'LDR01', value: true },

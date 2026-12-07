@@ -28,6 +28,18 @@ const legacyTelemetry = { schema_version: 1, seq: 9, temperature: 25, humidity: 
 
 const acceptedInfo = contract.validateInfo('NODE04', info);
 assert.equal(acceptedInfo.ok, true);
+assert.equal(contract.validateInfo('NODE04', {
+    ...info,
+    channel_presence: { SW01: { present: false, detected_kind: null } },
+}).ok, true);
+assert.equal(contract.validateInfo('NODE04', {
+    ...info,
+    channel_presence: { UNKNOWN: { present: true, detected_kind: 'switch' } },
+}).error, 'invalid_channel_presence');
+assert.equal(contract.validateInfo('NODE04', {
+    ...info,
+    channel_presence: { SW01: { present: false, detected_kind: 'switch' } },
+}).error, 'invalid_channel_presence');
 assert.equal(contract.validateTelemetry(telemetry, acceptedInfo).ok, true);
 assert.equal(contract.validateCommand(command, acceptedInfo).ok, true);
 assert.equal(contract.validateAck(ack, acceptedInfo).ok, true);

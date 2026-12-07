@@ -5,6 +5,8 @@ topic write home/SW01/state
 topic write home/SW01/status
 topic write home/SW01/ack
 topic write home/SW01/info
+topic read home/SW01/ota/cmd
+topic write home/SW01/ota/status
 
 user simulator
 topic read home/SW02/cmd
@@ -22,6 +24,8 @@ topic read home/SW01/state
 topic read home/SW01/status
 topic read home/SW01/ack
 topic read home/SW01/info
+topic write home/SW01/ota/cmd
+topic read home/SW01/ota/status
 topic write home/SW02/cmd
 topic read home/SW02/state
 topic read home/SW02/status

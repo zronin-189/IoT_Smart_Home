@@ -7,6 +7,7 @@
 #include <mqtt_client.h>
 
 #include "network_config.h"
+#include "ota_update.h"
 
 #ifndef DEVICE_ID
 #define DEVICE_ID "SW01"
@@ -75,6 +76,10 @@ constexpr char kStateTopic[] = "home/" DEVICE_ID "/state";
 constexpr char kStatusTopic[] = "home/" DEVICE_ID "/status";
 constexpr char kInfoTopic[] = "home/" DEVICE_ID "/info";
 constexpr char kAckTopic[] = "home/" DEVICE_ID "/ack";
+#ifdef ENABLE_OTA
+constexpr char kOtaCommandTopic[] = "home/" DEVICE_ID "/ota/cmd";
+constexpr char kOtaStatusTopic[] = "home/" DEVICE_ID "/ota/status";
+#endif
 constexpr size_t kRequestIdSize = 65;
 constexpr size_t kMaxCommandSize = 512;
 struct CommandResult {
@@ -201,10 +206,29 @@ void handleCommand(const esp_mqtt_event_t &event) {
   publishAck(id, switchState);
 }
 
+#ifdef ENABLE_OTA
+void reportOta(const char *id, const char *status, const char *latest,
+               const char *error, int progress) {
+  char payload[320];
+  const int length = snprintf(payload, sizeof(payload),
+      "{\"request_id\":\"%s\",\"status\":\"%s\",\"current_version\":\"%s\","
+      "\"latest_version\":\"%s\",\"error\":\"%s\",\"progress\":%d}",
+      id, status, FIRMWARE_VERSION, latest ? latest : "", error ? error : "", progress);
+  if (length > 0 && static_cast<size_t>(length) < sizeof(payload)) {
+    publishControl(kOtaStatusTopic, payload, false);
+  }
+}
+#endif
+
 void onMqttEvent(void *, esp_event_base_t, int32_t event, void *eventData) {
   const auto *mqttEvent = static_cast<const esp_mqtt_event_t *>(eventData);
   if (event == MQTT_EVENT_CONNECTED) {
     commandSubscription = esp_mqtt_client_subscribe(mqtt, kCommandTopic, 1);
+#ifdef ENABLE_OTA
+    if (esp_mqtt_client_subscribe(mqtt, kOtaCommandTopic, 1) < 0) {
+      Serial.println("ota subscribe failed");
+    }
+#endif
     Serial.println("mqtt connected");
   } else if (event == MQTT_EVENT_SUBSCRIBED && commandSubscription >= 0 &&
              mqttEvent->msg_id == commandSubscription) {
@@ -217,6 +241,16 @@ void onMqttEvent(void *, esp_event_base_t, int32_t event, void *eventData) {
 #endif
     mqttConnected.store(true);
   } else if (event == MQTT_EVENT_DATA && commandSubscription >= 0) {
+#ifdef ENABLE_OTA
+    if (mqttEvent->topic_len == sizeof(kOtaCommandTopic) - 1 &&
+        memcmp(mqttEvent->topic, kOtaCommandTopic, sizeof(kOtaCommandTopic) - 1) == 0) {
+      if (!mqttEvent->retain && !mqttEvent->current_data_offset && mqttEvent->data_len > 0 &&
+          mqttEvent->data_len == mqttEvent->total_data_len) {
+        ota::submit(mqttEvent->data, mqttEvent->data_len, reportOta);
+      }
+      return;
+    }
+#endif
     handleCommand(*mqttEvent);
   } else if (event == MQTT_EVENT_DISCONNECTED) {
     mqttConnected.store(false);

@@ -15,6 +15,7 @@ VERSIONS = (
     ("1.0.0", HARDWARE, 5000, "Baseline telemetry every five seconds."),
     ("1.1.0", f"{HARDWARE}-v1_1_0", 2000, "Telemetry every two seconds."),
     ("1.2.0", f"{HARDWARE}-v1_2_0", 2000, "Add mqtt_uptime_s to telemetry."),
+    ("1.3.0", f"{HARDWARE}-v1_3_0", 2000, "Enable OTA checks and installation for future updates."),
 )
 
 
@@ -22,10 +23,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--esptool", type=Path, required=True, help="PlatformIO esptool.py path")
     parser.add_argument("--output", type=Path, required=True, help="New local directory for candidate images")
+    parser.add_argument("--version", choices=[item[0] for item in VERSIONS], action="append",
+                        help="Package only these versions (default: the three Phase 5A images)")
     args = parser.parse_args()
+    selected = args.version or ["1.0.0", "1.1.0", "1.2.0"]
     entries = []
     binaries = []
     for version, environment, interval, changelog in VERSIONS:
+        if version not in selected:
+            continue
         path = FIRMWARE / ".pio/build" / environment / "firmware.bin"
         data = path.read_bytes()
         if not 36 <= len(data) <= SLOT_SIZE or data[32:36] != bytes.fromhex("3254cdab"):
@@ -40,8 +46,10 @@ def main():
             parser.error(f"{version}: esptool did not confirm the image checksum and hash.")
         if version.encode() + b"\0" not in data or b"NETWORK_PROVISION_READY" in data:
             parser.error(f"{version}: version marker missing or provisioning firmware detected.")
-        if (b"mqtt_uptime_s" in data) != (version == "1.2.0"):
+        if (b"mqtt_uptime_s" in data) != (version in {"1.2.0", "1.3.0"}):
             parser.error(f"{version}: unexpected telemetry field marker.")
+        if (b"/ota/cmd" in data) != (version == "1.3.0"):
+            parser.error(f"{version}: unexpected OTA command marker.")
         name = f"firmware-{HARDWARE}-{version}.bin"
         entries.append({
             "schema_version": 1,

@@ -10,6 +10,7 @@ module.exports = {
     functionGlobalContext: {
         startThingsBoard: require('./thingsboard').start,
         deviceRegistry: require('./switch-control').devices,
+        createOtaControl: require('./ota-control').create,
         createSwitchControl: require('./switch-control').create,
     },
     credentialSecret: auth.credentialSecret,

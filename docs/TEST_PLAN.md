@@ -36,8 +36,8 @@ Last updated: 2026-12-07. The main roadmap is `SMART_HOME_IOT_IMPLEMENTATION_PLA
 | T14 | Valid OTA | PASS (historical) | Phase 5B.4/5B.5 records OTA version transitions and image verification. Treat as prior project evidence; not repeated here. |
 | T15 | Wrong OTA hash/model or interrupted download | PASS (historical fault injection) | Phase 5B.4 records rejection of invalid model/hash and interrupted stream with prior boot metadata preserved. |
 | T16 | OTA rollback/recovery | UNRESOLVED | Automatic rollback was not verified; USB recovery evidence and current limitation must remain in the final report. |
-| T17 | Android screen-off operation | NOT RUN | No screen-off/background soak was performed in Phase 7. |
-| T18 | Continuous soak for at least one hour | RUNNING | A 20-second smoke received 10 SW01 samples with no `seq` gaps and 5/5 HTTP checks. A one-hour background run is active on Termux with 30-second MQTT/Node-RED probes. Final metrics are not yet available. |
+| T17 | Android screen-off operation | PASS (owner accepted; limited direct evidence) | The user accepts the 2026-12-07 run based on Android smart operation and successful telemetry while the screen was off. Direct timing evidence covers approximately the final 15 minutes only; a later ADB power-state query read `Display Power: state=ON`, so continuous screen-off for the full hour was not directly measured. |
+| T18 | Continuous soak for at least one hour | PASS | `[verified: Termux, 2026-12-07]` Summary records 3,600,000 ms (14:01:53.953–15:01:54.401 local time), 1,772 SW01 telemetry messages, 0 sequence gaps (9299–11070), 0 malformed messages, 0 MQTT/subscribe errors, 120 HTTP checks and 0 HTTP failures. PID 29559 no longer exists. Devices were virtual; no commands were sent. |
 | T19 | Local schedule and scene while cloud is offline | PASS (simulation) | `gateway/scripts/check-phase6-integration.cjs` verifies local command, actual schedule Function output and sequential scene with cloud status offline and LAN/devices simulated online. |
 | T20 | Physical switch state integration | NOT APPLICABLE YET | Current presentation devices are virtual. Requires agreed real switch/firmware integration in Phase 8. |
 | T21 | Gateway loss while switch remains independently usable | NOT APPLICABLE YET | No physical switch/firmware behavior is present to test; defer to Phase 8. |
@@ -58,6 +58,13 @@ node gateway/scripts/check-ota-control.cjs
 
 Current Phase 7 results are recorded in `.agent/phase7-checks.md` and `docs/PROGRESS.md`. These commands execute local simulation/checker code; they do not substitute for an Android screen-off soak, WAN outage, or physical relay test.
 
+## Rebuild and demo artifacts
+
+- Node-RED flow export: `gateway/flows.json` (tracked in the repository).
+- ThingsBoard dashboard export: `thingsboard/SW01-dashboard.json` (parsed successfully; dashboard name `SW01`).
+- Termux gateway setup and demo instructions: `gateway/README.md` and [REBUILD_AND_DEMO.md](REBUILD_AND_DEMO.md).
+- Keep MQTT passwords and the ThingsBoard access token in the local Termux configuration only; do not add them to the repository.
+
 `env PLATFORMIO_CORE_DIR="$PWD/.agent/pio-core" pio run -j 6 -d firmware` completed successfully for all six PlatformIO environments on 2026-12-07. This compiled firmware only; it did not flash or execute firmware on a board.
 
 The passive soak utility is `gateway/scripts/soak-local-mqtt.cjs`. It reads the gateway credential from Termux without printing it, subscribes as the LAN gateway user to telemetry, and polls the Node-RED flow API. It sends no command, does not modify router settings, and writes a summary JSON only after its duration ends.
@@ -67,5 +74,5 @@ The passive soak utility is `gateway/scripts/soak-local-mqtt.cjs`. It reads the 
 - Android phone gateway is a single point of failure; Android background restrictions and power loss may stop the services.
 - Cloud history is not buffered while ThingsBoard is unavailable.
 - The editor/dashboard are LAN-only but currently have no login; do not expose port 1880 to the public Internet.
-- The home router WAN outage, phone 4G hotspot fallback, screen-off soak, and real relay behavior remain unverified in this run.
+- The home router WAN outage, phone 4G hotspot fallback, and real relay behavior remain unverified. The owner accepts T17 based on successful telemetry during the observed screen-off portion and Android smart operation, but a continuous full-hour screen-off interval was not directly measured.
 - OTA automatic rollback is not claimed unless later evidence proves it.

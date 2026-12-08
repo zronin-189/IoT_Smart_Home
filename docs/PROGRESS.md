@@ -5,6 +5,12 @@
 - **Trạng thái:** Phase 0–6 đã hoàn tất theo các checkpoint ghi bên dưới. T16 Phase 7 PASS cho trường hợp bootloader phát hiện app còn `PENDING_VERIFY` sau reset và tự fallback; đường app tự báo verification-fail vẫn unresolved. Xem `docs/TEST_PLAN.md` và `.agent/phase7-rollback-checks.md`. Roadmap tích hợp hệ thống thực hiện hành là [`REAL_SMART_HOME_IMPLEMENTATION_ROADMAP.md`](../REAL_SMART_HOME_IMPLEMENTATION_ROADMAP.md) v0.2; roadmap prototype [`SMART_HOME_IOT_IMPLEMENTATION_PLAN.md`](../SMART_HOME_IOT_IMPLEMENTATION_PLAN.md) được giữ để tra cứu baseline.
 - **Baseline khi bắt đầu R0-IOT:** MQTT v1 một switch/channel, registry mock SW01/SW02, gateway entity/RPC theo một `switch_state`, dashboard phẳng. Đã ghi kế hoạch/acceptance tại `.agent/r0-iot-plan.md` và `.agent/r0-iot-checks.md`. Hardware/BOM/link parent-child chưa xác nhận; node mới chỉ là fixture mock.
 
+## Cấu hình demo thực tế — 2026-12-08
+
+- Hai ESP32 DevKit V1 38 chân, dùng chung nguồn DC. Board trong nhà nối gateway trên điện thoại. ESP-NOW là phương án dự kiến để board ngoài trời gửi dữ liệu qua board trong nhà. Điều khiển từ dashboard ra ngoài trời còn chờ chốt.
+- Hai cổng 5 chân trên mỗi board. Công tắc tại chỗ nối vào ESP32. Theo người dùng, bản demo tải DC thấp hỗ trợ cắm/rút khi cấp nguồn, chưa đo kiểm. Chờ sơ đồ để xác định chân và cách xử lý nút.
+- Dùng điện thoại để hiển thị. Sketch tham chiếu `firmware/lower-layer/te/te.ino` đã bỏ OLED và công tắc kích mức thấp. Các chức năng còn lại chạy theo logic Serial của sketch nguồn. Chưa có ESP-NOW hoặc đo điện tổng trong sketch.
+
 ## Checkpoint R0-IOT — 2026-12-07
 
 - Roadmap v0.2 được đặt tại [`REAL_SMART_HOME_IMPLEMENTATION_ROADMAP.md`](../REAL_SMART_HOME_IMPLEMENTATION_ROADMAP.md); SHA-256 `054e99f47b02ae6fde75e2bf4278f43f043e0b6e11f04011259ff6bc82f21632` khớp file đã khôi phục ở Downloads. Giữ nguyên roadmap prototype cũ làm tham chiếu. Trạng thái Git trước thay đổi có README người dùng sửa và tài liệu handoff chưa commit; không ghi đè.

@@ -201,7 +201,7 @@ void loop() {
           Serial.printf("Quang tro = %s\n", lightRaw == LOW ? "SANG" : "TOI");
           break;
         }
-
+      }
     }
 
     Serial.println("------------------------------------------------------------");

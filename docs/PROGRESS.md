@@ -7,9 +7,10 @@
 
 ## Cấu hình demo thực tế — 2026-12-08
 
-- Hai ESP32 DevKit V1 38 chân, dùng chung nguồn DC. Board trong nhà nối gateway trên điện thoại. ESP-NOW là phương án dự kiến để board ngoài trời gửi dữ liệu qua board trong nhà. Điều khiển từ dashboard ra ngoài trời còn chờ chốt.
+- Hai ESP32 DevKit V1 38 chân, dùng chung nguồn DC. Board trong nhà nối gateway trên điện thoại. Người dùng xác nhận dashboard phải bật/tắt được LED ở board ngoài trời. Board trong nhà cần chuyển lệnh đến board ngoài trời và chuyển phản hồi thực thi về gateway. ESP-NOW là phương án dự kiến cho liên kết hai chiều, chưa triển khai hoặc thử.
 - Hai cổng 5 chân trên mỗi board. Công tắc tại chỗ nối vào ESP32. Theo người dùng, bản demo tải DC thấp hỗ trợ cắm/rút khi cấp nguồn, chưa đo kiểm. Chờ sơ đồ để xác định chân và cách xử lý nút.
 - Dùng điện thoại để hiển thị. Sketch tham chiếu `firmware/lower-layer/te/te.ino` đã bỏ OLED và công tắc kích mức thấp. Các chức năng còn lại chạy theo logic Serial của sketch nguồn. Chưa có ESP-NOW hoặc đo điện tổng trong sketch.
+- Thiết bị thử hiện có: điện thoại gateway Android không mang theo. Người dùng dự định chạy Node-RED/gateway tạm trên máy tính này, còn ThingsBoard mở bằng điện thoại khác. Lượt này chỉ có thể kiểm tra đường thường qua router; failover hotspot 4G chưa thể kiểm tra. Cấu hình runtime laptop chưa được xác minh trong phiên này.
 
 ## Checkpoint R0-IOT — 2026-12-07
 

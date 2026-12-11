@@ -48,7 +48,7 @@
     "type": "function",
     "z": "phase1",
     "name": "Validate and timestamp",
-    "func": "const topic = /^home\\/([A-Za-z0-9_-]{1,32})\\/telemetry$/.exec(msg.topic);\nlet data;\nif (!topic || !global.get(\"deviceRegistry\").has(topic[1]) || typeof msg.payload !== 'string' || msg.payload.length > 1024 || msg.retain) return null;\ntry {\n    data = JSON.parse(msg.payload);\n} catch {\n    return null;\n}\nif (!data || data.schema_version !== 1 || typeof data.simulated !== 'boolean' ||\n    !Number.isInteger(data.seq) || data.seq < 0 || data.seq > 0xffffffff ||\n    !Number.isSafeInteger(data.uptime_s) || data.uptime_s < 0 ||\n    !Number.isInteger(data.rssi) || !['temperature', 'humidity', 'power'].every(key => Number.isFinite(data[key]))) return null;\nconst {schema_version, seq, temperature, humidity, power, rssi, uptime_s, simulated} = data;\nmsg.deviceId = topic[1];\nmsg.timestamp = Date.now();\nmsg.payload = {schema_version, seq, temperature, humidity, power, rssi, uptime_s, simulated};\nif (Object.hasOwn(data, \"mqtt_uptime_s\")) {\n    if (!Number.isSafeInteger(data.mqtt_uptime_s) || data.mqtt_uptime_s < 0 || data.mqtt_uptime_s > uptime_s) return null;\n    msg.payload.mqtt_uptime_s = data.mqtt_uptime_s;\n}\nreturn msg;",
+    "func": "const topic = /^home\\/([A-Za-z0-9_-]{1,32})\\/telemetry$/.exec(msg.topic);\nlet data;\nif (!topic || !global.get(\"deviceRegistry\").has(topic[1]) || typeof msg.payload !== 'string' || msg.payload.length > 1024 || msg.retain) return null;\ntry {\n    data = JSON.parse(msg.payload);\n} catch {\n    return null;\n}\nif (!data || data.schema_version !== 1 || typeof data.simulated !== 'boolean' ||\n    !Number.isInteger(data.seq) || data.seq < 0 || data.seq > 0xffffffff ||\n    !Number.isSafeInteger(data.uptime_s) || data.uptime_s < 0 ||\n    !Number.isInteger(data.rssi) || !['temperature', 'humidity', 'power'].every(key => Number.isFinite(data[key]))) return null;\nconst {schema_version, seq, temperature, humidity, power, rssi, uptime_s, simulated} = data;\nmsg.deviceId = topic[1];\nmsg.timestamp = Date.now();\nmsg.payload = {schema_version, seq, temperature, humidity, power, rssi, uptime_s, simulated};\nif (Object.hasOwn(data, \"mqtt_uptime_s\")) {\n    if (!Number.isSafeInteger(data.mqtt_uptime_s) || data.mqtt_uptime_s < 0 || data.mqtt_uptime_s > uptime_s) return null;\n    msg.payload.mqtt_uptime_s = data.mqtt_uptime_s;\n}\nif (data.sensor_kind === 'dht11' && (data.sensor_port === 'J3' || data.sensor_port === 'J4')) {\n    msg.payload.sensor_kind = data.sensor_kind;\n    msg.payload.sensor_port = data.sensor_port;\n}\nreturn msg;",
     "outputs": 1,
     "x": 380,
     "y": 100,
@@ -109,8 +109,8 @@
     "type": "function",
     "z": "thingsboard-adapter",
     "name": "Route devices and sync with ThingsBoard",
-    "initialize": "let adapter;\nconst controls = new Map();\nconst commandEvents = [];\nconst activeCommand = new Map();\nconst recordCommandEvent = entry => {\n    if (![entry?.device_id, entry?.source, entry?.request_id, entry?.event, entry?.result].every(value => typeof value === 'string' && value.length)) return;\n    commandEvents.unshift({ timestamp: new Date().toISOString(), ...entry });\n    if (commandEvents.length > 50) commandEvents.length = 50;\n    const payload = commandEvents.slice(0, 10).map(item => `${item.timestamp} · ${item.device_id} · ${item.source} · ${item.request_id} · ${item.event}: ${item.result}`).join('\\n');\n    node.send([null, null, null, null, null, null, null, { payload }]);\n};\nnode.send([null, null, null, null, null, null, null, { payload: 'Chưa có lệnh trong phiên này.' }]);\nfor (const deviceId of global.get('deviceRegistry').keys()) {\n    const control = global.get('createSwitchControl')({\n        deviceId,\n        publish: msg => {\n            try {\n                const command = JSON.parse(msg.payload);\n                const invocation = activeCommand.get(deviceId);\n                if (invocation) invocation.requestId = command.request_id;\n                recordCommandEvent({ device_id: deviceId, source: command.source, request_id: command.request_id, event: 'request', result: 'requested' });\n            } catch {}\n            node.send([msg, null]);\n        },\n        display: data => {\n            \n            const labels = { pending: 'Đang chờ ESP', confirmed: 'Đã xác nhận', timeout: 'Hết thời gian chờ', offline: 'ESP mất kết nối', rejected: 'ESP từ chối' };\n            const state = data.switch_state === undefined ? 'Chưa rõ' : data.switch_state ? 'Bật' : 'Tắt';\n            node.send([null, { topic: deviceId, payload: state + ' · ' + labels[data.status], control: data }]);\n        },\n        report: value => adapter?.report(value, deviceId),\n        log: text => node.log(text)\n    });\n    const command = control.command.bind(control);\n    control.command = (value, source, reply = () => {}) => {\n        const invocation = { requestId: undefined };\n        activeCommand.set(deviceId, invocation);\n        const onReply = result => {\n            let requestId = invocation.requestId;\n            if (!requestId) {\n                requestId = `local-${Date.now()}-${Math.random().toString(16).slice(2, 10)}`;\n                recordCommandEvent({ device_id: deviceId, source: source || 'unknown', request_id: requestId, event: 'request', result: 'requested' });\n            }\n            recordCommandEvent({ device_id: deviceId, source: source || 'unknown', request_id: requestId, event: 'result', result: result?.success === true ? 'success' : result?.error || 'failed' });\n            reply({ ...result, request_id: requestId });\n        };\n        try {\n            return command(value, source, onReply);\n        } finally {\n            if (activeCommand.get(deviceId) === invocation) activeCommand.delete(deviceId);\n        }\n    };\n    controls.set(deviceId, control);\n}\ncontext.set('cloudState', 'starting');\nadapter = global.get('startThingsBoard')(status => {\n    context.set('cloudState', status);\n    node.status({fill: status === 'online' ? 'green' : 'yellow', shape: 'dot', text: status});\n    if (status === 'online') node.log('ThingsBoard MQTT connected');\n    context.get('refreshDevices')?.();\n}, (id, ...args) => controls.get(id).command(...args));\ncontext.set('controls', controls);\nflow.set('switchControls', controls);\ncontext.set('adapter', adapter);\nconst devices = new Map([...controls.keys()].map(id => [id, { status: 'unknown' }]));\ncontext.set('devices', devices);\ncontext.set('brokerUp', false);\nconst refresh = () => {\n    const now = Date.now();\n    for (const [id, device] of devices) {\n        if (device.status === 'online' && now - device.lastSeen >= 45000) {\n            device.status = 'stale';\n            controls.get(id).disconnected();\n            adapter?.presence(id, false);\n        }\n        const seen = device.lastSeen ? new Date(device.lastSeen).toLocaleString('vi-VN') : '—';\n        node.send([null, null, {\n            topic: id,\n            payload: `${device.status} · Nhận lần cuối ${seen} · FW ${device.version ?? '—'} · Uptime ${device.uptime ?? '—'} s · RSSI ${device.rssi ?? '—'} dBm`\n        }]);\n    }\n    const onlineCount = [...devices.values()].filter(device => device.status === 'online').length;\n    const cloudState = context.get('cloudState');\n    const cloudLabel = cloudState === 'online' ? 'Đã kết nối' : cloudState === 'offline' ? 'Mất kết nối' : cloudState === 'token missing' ? 'Chưa cấu hình' : cloudState === 'starting' ? 'Đang khởi động' : 'Cần kiểm tra';\n    const brokerLabel = context.get('brokerUp') ? 'Đã kết nối' : 'Chưa kết nối';\n    node.send([null, null, { topic: 'broker', payload: brokerLabel },\n        { payload: `${onlineCount}/${devices.size} thiết bị online` },\n        { payload: `MQTT LAN: ${brokerLabel} · ThingsBoard: ${cloudLabel}` },\n        { payload: brokerLabel },\n        { payload: cloudLabel }]);\n};\ncontext.set('refreshDevices', refresh);\ncontext.set('deviceTimer', setInterval(refresh, 5000));\nrefresh();",
-    "func": "const controls = context.get('controls');\nconst devices = context.get('devices');\nconst adapter = context.get('adapter');\nconst refresh = context.get('refreshDevices');\nif (msg.status?.source?.id === 'control-status-in') {\n    const connected = msg.status.fill === 'green';\n    context.set('brokerUp', connected);\n    if (!connected) {\n        for (const [id, device] of devices) {\n            device.status = 'unknown';\n            controls.get(id).disconnected();\n            adapter?.presence(id, false);\n        }\n    }\n    refresh();\n    return null;\n}\nconst localTarget = /^control\\/local\\/(SW01|SW02)$/.exec(msg.topic);\nif (localTarget || msg.topic === 'control/local' || msg.topic === 'control/schedule') {\n    const source = msg.topic === 'control/schedule' ? 'daily_schedule' : 'local_dashboard';\n    controls.get(localTarget?.[1] ?? 'SW01').command(msg.payload, source);\n    return null;\n}\nconst topic = /^home\\/([^/]+)\\/(telemetry|info|status|state|ack)$/.exec(msg.topic);\nif (!topic || !devices.has(topic[1])) return null;\nconst [, id, kind] = topic;\nconst device = devices.get(id);\nconst control = controls.get(id);\nlet data = msg.payload;\nif (kind !== 'telemetry') {\n    if (typeof data !== 'string' || data.length > 512) return null;\n    try { data = JSON.parse(data); } catch { return null; }\n}\nif (!data || typeof data !== 'object') return null;\nif (kind === 'info' || kind === 'status') {\n    if (typeof data.firmware_version === 'string' && /^[\\w.+-]{1,40}$/.test(data.firmware_version)) {\n        device.version = data.firmware_version;\n    }\n}\nif (kind === 'status' && data.online === false) {\n    device.status = 'offline';\n    control.receive(msg);\n    adapter?.presence(id, false);\n} else if ((kind === 'telemetry' && msg.deviceId === id) ||\n           (kind === 'status' && data.online === true && !msg.retain)) {\n    context.set('brokerUp', true);\n    device.lastSeen = Date.now();\n    if (Number.isInteger(data.rssi)) device.rssi = data.rssi;\n    if (Number.isSafeInteger(data.uptime_s) && data.uptime_s >= 0) device.uptime = data.uptime_s;\n    if (device.status !== 'online') {\n        device.status = 'online';\n        control.receive({ topic: `home/${id}/status`, payload: '{\"online\":true}' });\n    }\n    adapter?.presence(id, true);\n    if (kind === 'telemetry') adapter?.send(msg);\n} else if (kind === 'state' || kind === 'ack') {\n    control.receive(msg);\n    return null;\n}\nrefresh();\nreturn null;",
+    "initialize": "global.get('deviceRegistry').set('SW02', 'smart_switch');\nlet adapter;\nconst controls = new Map();\ncontext.set('moduleKind_SW01', 'unknown');\ncontext.set('moduleKind_SW02', 'unknown');\nconst commandEvents = [];\nconst activeCommand = new Map();\nconst recordCommandEvent = entry => {\n    if (![entry?.device_id, entry?.source, entry?.request_id, entry?.event, entry?.result].every(value => typeof value === 'string' && value.length)) return;\n    commandEvents.unshift({ timestamp: new Date().toISOString(), ...entry });\n    if (commandEvents.length > 50) commandEvents.length = 50;\n    const payload = commandEvents.slice(0, 10).map(item => `${item.timestamp} · ${item.device_id} · ${item.source} · ${item.request_id} · ${item.event}: ${item.result}`).join('\\n');\n    node.send([null, null, null, null, null, null, null, { payload }]);\n};\nnode.send([null, null, null, null, null, null, null, { payload: 'Chưa có lệnh trong phiên này.' }]);\nfor (const deviceId of global.get('deviceRegistry').keys()) {\n    const control = global.get('createSwitchControl')({\n        deviceId,\n        publish: msg => {\n            try {\n                const command = JSON.parse(msg.payload);\n                const invocation = activeCommand.get(deviceId);\n                if (invocation) invocation.requestId = command.request_id;\n                recordCommandEvent({ device_id: deviceId, source: command.source, request_id: command.request_id, event: 'request', result: 'requested' });\n            } catch {}\n            node.send([msg, null]);\n        },\n        display: data => {\n            \n            const labels = { pending: 'Đang chờ ESP', confirmed: 'Đã xác nhận', timeout: 'Hết thời gian chờ', offline: 'ESP mất kết nối', rejected: 'ESP từ chối' };\n            const state = data.switch_state === undefined ? 'Chưa rõ' : data.switch_state ? 'Bật' : 'Tắt';\n            node.send([null, { topic: deviceId, payload: state + ' · ' + labels[data.status], control: data, moduleKind: context.get('moduleKind_' + deviceId) }]);\n        },\n        report: value => adapter?.report(value, deviceId),\n        log: text => node.log(text)\n    });\n    const command = control.command.bind(control);\n    control.command = (value, source, reply = () => {}) => {\n        const invocation = { requestId: undefined };\n        activeCommand.set(deviceId, invocation);\n        const onReply = result => {\n            let requestId = invocation.requestId;\n            if (!requestId) {\n                requestId = `local-${Date.now()}-${Math.random().toString(16).slice(2, 10)}`;\n                recordCommandEvent({ device_id: deviceId, source: source || 'unknown', request_id: requestId, event: 'request', result: 'requested' });\n            }\n            recordCommandEvent({ device_id: deviceId, source: source || 'unknown', request_id: requestId, event: 'result', result: result?.success === true ? 'success' : result?.error || 'failed' });\n            reply({ ...result, request_id: requestId });\n        };\n        try {\n            return command(value, source, onReply);\n        } finally {\n            if (activeCommand.get(deviceId) === invocation) activeCommand.delete(deviceId);\n        }\n    };\n    controls.set(deviceId, control);\n}\ncontext.set('cloudState', 'starting');\ntry {\n    adapter = global.get('startThingsBoard')(status => {\n        context.set('cloudState', status);\n        node.status({fill: status === 'online' ? 'green' : 'yellow', shape: 'dot', text: status});\n        if (status === 'online') node.log('ThingsBoard MQTT connected');\n        context.get('refreshDevices')?.();\n    }, (id, ...args) => controls.get(id).command(...args));\n} catch (error) {\n    context.set('cloudState', 'adapter unavailable');\n    node.warn('ThingsBoard adapter unavailable: ' + (error.code || error.name));\n}\n\ncontext.set('controls', controls);\nflow.set('switchControls', controls);\ncontext.set('adapter', adapter);\nconst devices = new Map([...controls.keys()].map(id => [id, { status: 'unknown' }]));\ncontext.set('devices', devices);\ncontext.set('brokerUp', false);\nconst refresh = () => {\n    const now = Date.now();\n    for (const [id, device] of devices) {\n        if (device.status === 'online' && now - device.lastSeen >= 45000) {\n            device.status = 'stale';\n            controls.get(id).disconnected();\n            adapter?.presence(id, false);\n        }\n        const seen = device.lastSeen ? new Date(device.lastSeen).toLocaleString('vi-VN') : '—';\n        node.send([null, null, {\n            topic: id,\n            payload: `${device.status} · Nhận lần cuối ${seen} · FW ${device.version ?? '—'} · Uptime ${device.uptime ?? '—'} s · RSSI ${device.rssi ?? '—'} dBm`\n        }]);\n    }\n    const onlineCount = [...devices.values()].filter(device => device.status === 'online').length;\n    const cloudState = context.get('cloudState');\n    const cloudLabel = cloudState === 'online' ? 'Đã kết nối' : cloudState === 'offline' ? 'Mất kết nối' : cloudState === 'token missing' ? 'Chưa cấu hình' : cloudState === 'starting' ? 'Đang khởi động' : 'Cần kiểm tra';\n    const brokerLabel = context.get('brokerUp') ? 'Đã kết nối' : 'Chưa kết nối';\n    node.send([null, null, { topic: 'broker', payload: brokerLabel },\n        { payload: `${onlineCount}/${devices.size} thiết bị online` },\n        { payload: `MQTT LAN: ${brokerLabel} · ThingsBoard: ${cloudLabel}` },\n        { payload: brokerLabel },\n        { payload: cloudLabel }]);\n};\ncontext.set('refreshDevices', refresh);\ncontext.set('deviceTimer', setInterval(refresh, 5000));\nrefresh();",
+    "func": "const controls = context.get('controls');\nconst devices = context.get('devices');\nconst adapter = context.get('adapter');\nconst refresh = context.get('refreshDevices');\nif (msg.status?.source?.id === 'control-status-in') {\n    const connected = msg.status.fill === 'green';\n    context.set('brokerUp', connected);\n    if (!connected) {\n        for (const [id, device] of devices) {\n            device.status = 'unknown';\n            controls.get(id).disconnected();\n            adapter?.presence(id, false);\n        }\n    }\n    refresh();\n    return null;\n}\nconst localTarget = /^control\\/local\\/(SW01|SW02)$/.exec(msg.topic);\nif (localTarget || msg.topic === 'control/local' || msg.topic === 'control/schedule') {\n    const source = msg.topic === 'control/schedule' ? 'daily_schedule' : 'local_dashboard';\n    const id = localTarget?.[1] ?? 'SW01';\n    if ((id === 'SW01' || id === 'SW02') && context.get('moduleKind_' + id) !== 'switch') return null;\n    controls.get(id).command(msg.payload, source);\n    return null;\n}\nconst topic = /^home\\/([^/]+)\\/(telemetry|info|status|state|ack)$/.exec(msg.topic);\nif (!topic || !devices.has(topic[1])) return null;\nconst [, id, kind] = topic;\nconst device = devices.get(id);\nconst control = controls.get(id);\nlet data = msg.payload;\nif (kind !== 'telemetry') {\n    if (typeof data !== 'string' || data.length > 512) return null;\n    try { data = JSON.parse(data); } catch { return null; }\n}\nif (!data || typeof data !== 'object') return null;\nif (kind === 'info' || kind === 'status') {\n    if (typeof data.firmware_version === 'string' && /^[\\w.+-]{1,40}$/.test(data.firmware_version)) {\n        device.version = data.firmware_version;\n    }\n}\nif (kind === 'status' && (id === 'SW01' || id === 'SW02')) {\n    context.set('moduleKind_' + id, data.module_kind ?? 'unknown');\n}\nif (kind === 'status' && data.online === false) {\n    device.status = 'offline';\n    control.receive(msg);\n    adapter?.presence(id, false);\n} else if ((kind === 'telemetry' && msg.deviceId === id) ||\n           (kind === 'status' && data.online === true && !msg.retain)) {\n    context.set('brokerUp', true);\n    device.lastSeen = Date.now();\n    if (Number.isInteger(data.rssi)) device.rssi = data.rssi;\n    if (Number.isSafeInteger(data.uptime_s) && data.uptime_s >= 0) device.uptime = data.uptime_s;\n    if (device.status !== 'online') {\n        device.status = 'online';\n        control.receive({ topic: `home/${id}/status`, payload: '{\"online\":true}' });\n    }\n    adapter?.presence(id, true);\n    if (kind === 'telemetry') adapter?.send(msg);\n} else if (kind === 'state' || kind === 'ack') {\n    control.receive(msg);\n    return null;\n}\nrefresh();\nreturn null;",
     "finalize": "flow.set('switchControls', null);\nclearInterval(context.get('deviceTimer'));\nfor (const control of context.get('controls')?.values() ?? []) control.close();\ncontext.get('adapter')?.close();",
     "outputs": 8,
     "x": 445,
@@ -154,8 +154,7 @@
     "y": 100,
     "wires": [
       [
-        "telemetry-display-format",
-        "temperature-chart"
+        "dht11-chart-input"
       ]
     ]
   },
@@ -164,7 +163,7 @@
     "type": "function",
     "z": "local-ui",
     "name": "Format latest sample",
-    "func": "const p = msg.payload;\nif (!p || !Number.isFinite(p.seq) || !Number.isFinite(p.temperature) || !Number.isFinite(p.humidity) || !Number.isFinite(p.power) || !Number.isFinite(p.rssi)) return null;\nmsg.payload = `${msg.deviceId} · #${p.seq} · ${p.temperature} °C · ${p.humidity} % · ${p.power} W · ${p.rssi} dBm`;\nreturn msg;",
+    "func": "const p = msg.payload;\nmsg.payload = `${msg.sensorLabel} · ${p.temperature} °C · ${p.humidity} %`;\nreturn msg;",
     "outputs": 1,
     "x": 300,
     "y": 80,
@@ -191,17 +190,17 @@
     "wires": []
   },
   {
-    "id": "temperature-chart",
+    "id": "temperature-dht11-chart",
     "type": "ui-chart",
     "z": "local-ui",
     "group": "telemetry-group",
-    "name": "Temperature",
-    "label": "Nhiệt độ mô phỏng (°C)",
+    "name": "DHT11 temperature",
+    "label": "Nhiệt độ DHT11 (°C)",
     "order": 2,
     "width": 12,
     "height": 4,
     "chartType": "line",
-    "category": "deviceId",
+    "category": "sensorLabel",
     "categoryType": "msg",
     "xAxisProperty": "timestamp",
     "xAxisPropertyType": "msg",
@@ -238,7 +237,7 @@
   {
     "id": "telemetry-page",
     "type": "ui-page",
-    "name": "Thiết bị",
+    "name": "Ngoài trời",
     "ui": "gateway-dashboard",
     "path": "/devices",
     "icon": "devices",
@@ -256,7 +255,7 @@
     "height": "1",
     "order": 1,
     "showTitle": false,
-    "visible": true,
+    "visible": false,
     "disabled": false
   },
   {
@@ -441,7 +440,7 @@
     "height": "1",
     "order": 2,
     "showTitle": true,
-    "visible": true,
+    "visible": false,
     "disabled": false
   },
   {
@@ -576,7 +575,7 @@
     "height": "1",
     "order": 3,
     "showTitle": true,
-    "visible": true,
+    "visible": false,
     "disabled": false
   },
   {
@@ -600,8 +599,8 @@
     "type": "ui-text",
     "z": "local-ui",
     "group": "device-group",
-    "name": "SW02",
-    "label": "SW02",
+    "name": "Ngoài trời / J3 · SW01",
+    "label": "Ngoài trời / J3 · SW01",
     "order": 2,
     "width": 12,
     "height": 1,
@@ -609,7 +608,8 @@
     "layout": "col-center",
     "x": 510,
     "y": 480,
-    "wires": []
+    "wires": [],
+    "topic": ""
   },
   {
     "id": "device-display-broker",
@@ -1018,7 +1018,7 @@
     "height": "1",
     "order": 3,
     "showTitle": true,
-    "visible": true,
+    "visible": false,
     "disabled": false
   },
   {
@@ -1140,7 +1140,7 @@
     "height": "1",
     "order": 4,
     "showTitle": true,
-    "visible": true,
+    "visible": false,
     "disabled": false
   },
   {
@@ -1384,8 +1384,8 @@
     "type": "function",
     "z": "local-ui",
     "name": "Select switch status",
-    "func": "return [msg.topic === 'SW01' ? msg : null, msg.topic === 'SW02' ? msg : null];",
-    "outputs": 2,
+    "func": "const kinds = { empty: 'Chưa cắm', invalid: 'Module không hợp lệ', dht11: 'Không phải công tắc (DHT11)', light: 'Không phải công tắc (quang trở)' };\nif (msg.topic === 'outdoor/ui/start') {\n const wait = { payload: 'Chờ nhận diện module' };\n return [null, { ...wait }, { ...wait }, { enabled: false }, { enabled: false }];\n}\nif (!['SW01', 'SW02'].includes(msg.topic)) return null;\nconst enabled = msg.moduleKind === 'switch' && msg.control?.online === true && typeof msg.control?.switch_state === 'boolean';\nconst display = { ...msg, payload: kinds[msg.moduleKind] ?? (msg.moduleKind === 'switch' ? msg.payload : 'Chờ nhận diện module') };\nconst availability = { enabled };\nreturn msg.topic === 'SW01' ? [null, display, null, availability, null] : [null, null, display, null, availability];",
+    "outputs": 5,
     "x": 285,
     "y": 230,
     "wires": [
@@ -1394,6 +1394,17 @@
       ],
       [
         "control-display-SW02"
+      ],
+      [
+        "control-display-SW03"
+      ],
+      [
+        "switch-on-SW02",
+        "switch-off-SW02"
+      ],
+      [
+        "switch-on-SW03",
+        "switch-off-SW03"
       ]
     ]
   },
@@ -1401,25 +1412,116 @@
     "id": "control-display-SW02",
     "type": "ui-text",
     "z": "local-ui",
-    "group": "control-group",
-    "name": "Confirmed state SW02",
-    "label": "Trạng thái SW02",
-    "order": 2,
+    "group": "outdoor-switch-group",
+    "name": "Ngoài trời / J3 · SW01",
+    "label": "SW01 · J3",
+    "order": 1,
     "width": 12,
     "height": 1,
     "format": "{{msg.payload}}",
     "layout": "col-center",
     "x": 510,
     "y": 260,
-    "wires": []
+    "wires": [],
+    "topic": ""
   },
   {
     "id": "switch-on-SW02",
     "type": "ui-button",
     "z": "local-ui",
-    "group": "control-group",
-    "name": "Bật SW02",
-    "label": "Bật SW02",
+    "group": "outdoor-switch-group",
+    "name": "Bật SW01 · J3",
+    "label": "Bật SW01 · J3",
+    "order": 2,
+    "width": 6,
+    "height": 1,
+    "icon": "",
+    "iconPosition": "left",
+    "enableClick": true,
+    "enablePointerdown": false,
+    "enablePointerup": false,
+    "emulatedClick": false,
+    "payload": "true",
+    "payloadType": "bool",
+    "topic": "control/local/SW01",
+    "topicType": "str",
+    "x": 155,
+    "y": 410,
+    "wires": [
+      [
+        "control-intent-out"
+      ]
+    ]
+  },
+  {
+    "id": "switch-off-SW02",
+    "type": "ui-button",
+    "z": "local-ui",
+    "group": "outdoor-switch-group",
+    "name": "Tắt SW01 · J3",
+    "label": "Tắt SW01 · J3",
+    "order": 3,
+    "width": 6,
+    "height": 1,
+    "icon": "",
+    "iconPosition": "left",
+    "enableClick": true,
+    "enablePointerdown": false,
+    "enablePointerup": false,
+    "emulatedClick": false,
+    "payload": "false",
+    "payloadType": "bool",
+    "topic": "control/local/SW01",
+    "topicType": "str",
+    "x": 155,
+    "y": 460,
+    "wires": [
+      [
+        "control-intent-out"
+      ]
+    ]
+  },
+  {
+    "id": "device-display-SW03",
+    "type": "ui-text",
+    "z": "local-ui",
+    "group": "device-group",
+    "name": "Ngoài trời / J4 · SW02",
+    "label": "Ngoài trời / J4 · SW02",
+    "order": 4,
+    "width": 12,
+    "height": 1,
+    "format": "{{msg.payload}}",
+    "layout": "col-center",
+    "x": 510,
+    "y": 480,
+    "wires": [],
+    "topic": ""
+  },
+  {
+    "id": "control-display-SW03",
+    "type": "ui-text",
+    "z": "local-ui",
+    "group": "outdoor-switch-group",
+    "name": "Ngoài trời / J4 · SW02",
+    "label": "SW02 · J4",
+    "order": 4,
+    "width": 12,
+    "height": 1,
+    "format": "{{msg.payload}}",
+    "layout": "col-center",
+    "x": 510,
+    "y": 260,
+    "wires": [],
+    "topic": ""
+  },
+  {
+    "id": "switch-on-SW03",
+    "type": "ui-button",
+    "z": "local-ui",
+    "group": "outdoor-switch-group",
+    "name": "Bật SW02 · J4",
+    "label": "Bật SW02 · J4",
     "order": 5,
     "width": 6,
     "height": 1,
@@ -1442,12 +1544,12 @@
     ]
   },
   {
-    "id": "switch-off-SW02",
+    "id": "switch-off-SW03",
     "type": "ui-button",
     "z": "local-ui",
-    "group": "control-group",
-    "name": "Tắt SW02",
-    "label": "Tắt SW02",
+    "group": "outdoor-switch-group",
+    "name": "Tắt SW02 · J4",
+    "label": "Tắt SW02 · J4",
     "order": 6,
     "width": 6,
     "height": 1,
@@ -1466,6 +1568,58 @@
     "wires": [
       [
         "control-intent-out"
+      ]
+    ]
+  },
+  {
+    "id": "outdoor-switch-group",
+    "type": "ui-group",
+    "name": "Ngoài trời",
+    "page": "telemetry-page",
+    "width": "12",
+    "height": "1",
+    "order": 1,
+    "showTitle": true,
+    "visible": true,
+    "disabled": false
+  },
+  {
+    "id": "outdoor-ui-start",
+    "type": "inject",
+    "z": "local-ui",
+    "name": "Initialize outdoor controls",
+    "props": [
+      {
+        "p": "topic",
+        "vt": "str"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": true,
+    "onceDelay": "0.2",
+    "topic": "outdoor/ui/start",
+    "x": 150,
+    "y": 290,
+    "wires": [
+      [
+        "control-display-route"
+      ]
+    ]
+  },
+  {
+    "id": "dht11-chart-input",
+    "type": "function",
+    "z": "local-ui",
+    "name": "Only real DHT11 samples",
+    "func": "const p = msg.payload;\nif (p?.simulated !== false || p.sensor_kind !== 'dht11' ||\n    !['J3', 'J4'].includes(p.sensor_port) ||\n    !Number.isFinite(p.temperature) || !Number.isFinite(p.humidity)) return null;\nmsg.sensorLabel = msg.deviceId + ' / ' + p.sensor_port;\nreturn msg;",
+    "outputs": 1,
+    "x": 280,
+    "y": 135,
+    "wires": [
+      [
+        "telemetry-display-format",
+        "temperature-dht11-chart"
       ]
     ]
   }

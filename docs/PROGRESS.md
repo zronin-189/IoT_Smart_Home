@@ -284,3 +284,29 @@
 - Phase 7: `docs/TEST_PLAN.md` ghi T01–T21 và phân biệt bằng chứng lịch sử/live/mô phỏng. `[verified: current run]` Build release `esp32s3-n16r8-v1_3_0`, regression Phase 4/6/OTA, scene, schedule, event log, integration, JSON và `git diff --check` PASS. `[verified: hardware, 2026-12-07]` T16 pending-reset rollback PASS: sequence 6 `PENDING_VERIFY` được bootloader đổi thành `ABORTED`; sequence 5 app0 vẫn `VALID`; UART tiếp tục thấy telemetry `mqtt_uptime_s`. Hai lượt image app-level `verifyOta()=false` lại thành `VALID`; nguyên nhân unresolved. App0 đang là target; test image app1 aborted. Bootloader rollback-enabled đã ghi/verify; partition table không đổi. `[verified: Termux soak, 2026-12-07]` Chạy đủ 3,600,000 ms (14:01:53.953–15:01:54.401 giờ VN): 1 MQTT connect/disconnect lúc thoát bình thường, 0 lỗi MQTT/subscribe, 1.772 telemetry SW01, 0 sequence gap (9299–11070), 0 bản tin sai định dạng, 120/120 HTTP health, 0 HTTP failure; PID đã kết thúc. Không phát lệnh, thiết bị SW01 ảo. T18 PASS. `[verified: user]` chấp nhận T17 dựa trên chế độ vận hành thông minh và telemetry vẫn về khi màn hình tắt; thời lượng tắt màn hình trực tiếp chỉ khoảng 15 phút cuối. WAN outage thật và relay thật chưa chạy; T20–T21 chờ Phase 8. p95 chưa tính do thiếu raw sample list.
 
 - Rà soát Phase 7: nhóm dùng chung tenant ThingsBoard nên người dùng bỏ yêu cầu dựng thử trên tenant mới. T08 có bằng chứng phần cứng Phase 2; chưa lặp lại trên firmware hiện tại. T16 có lịch sử USB recovery Phase 5B.5 và lần này xác minh bootloader tự fallback khi app1 còn `PENDING_VERIFY` sau reset. Đường app-level `verifyOta()=false` chưa xác minh thành công. p95 chưa tính do thiếu mẫu thô.
+
+## Device ID synchronization checkpoint · 2026-12-11
+
+- Confirmed mapping: outdoor J3=`SW01`, J4=`SW02`, indoor ESP32-S3 parent=`INDOOR_S3`; `SW04` reserved.
+- Firmware runtime, two-port channel mapping, Node-RED flow and repository Mosquitto ACL updated to these IDs. Arduino builds for S3 and outdoor ESP32 passed. Node-RED flow JSON parses, uses unique node IDs and all wires resolve.
+- No boards were flashed and no live Node-RED, broker system ACL or ThingsBoard configuration was changed. Those are pending the next hardware/cloud integration step.
+
+## ThingsBoard RPC correction + board test preparation · 2026-12-11
+
+- `[verified: ThingsBoard Cloud]` Updated and saved all four existing Command Button widgets: J3 ON/OFF target `SW01` with `setSwitch(true/false)`; J4 ON/OFF target `SW02` with `setSwitch(true/false)`. Existing dashboard cards, legacy SW03 device, and unrelated widgets were preserved.
+- Dashboard remains in normal view. The displayed telemetry is stale (roughly 1 hour); no command was sent during mapping verification, so the corrected RPC route is not yet hardware-tested.
+- User reports two boards are now connected and requested matching firmware be loaded and tested. Matching sketches are `firmware/arduino/IndoorS3` (S3 parent) and `firmware/arduino/OutdoorESP32` (regular ESP32 child).
+- `[unresolved: host/hardware]` `arduino-cli board list` failed discovery with `Cannot START_SYNC: operation not permitted` and returned no boards; serial-by-id and tty enumeration did not yield board identities. No port will be guessed.
+- Concrete flash/test plan and acceptance rows are in `.agent/thingsboard-device-sync/plan.md` and `checks.md`. Repository `AGENTS.md` section 11 requires plan approval before flashing/physical command testing. No board has been flashed and no switch RPC has been sent in this checkpoint.
+
+### USB firmware verification
+
+- ROM identified ESP32-S3 on `/dev/ttyACM0` and regular ESP32 on `/dev/ttyUSB0`. Both Arduino builds passed and both existing partition tables match.
+- S3 app0 write at 115200 passed digest verification. Outdoor app0 writes at 115200 lost communication at 25%, 97%, and 39% (the last with Arduino esptool 5.2 stub). Outdoor app0 may be incomplete. No further write on the same USB setup under the retry limit.
+- PM2 restored Node-RED; the Devices dashboard returned HTTP 200. Actual J3/J4 control and ACK checks remain unresolved. Next: change cable or direct USB port, reidentify the outdoor board by ROM, then write only app0 and verify.
+
+- USB recovery after replacing the cable: confirmed outdoor ESP32 ROM MAC on ttyUSB0 and flashed app0 at 115200 (907536 bytes, hash verified). Post-flash UI: Node-RED reported MQTT LAN disconnected and 0/2 online; both J3/J4 controls disabled pending module detection. ThingsBoard OFF RPCs to SW01 and SW02 both timed out. End-to-end ACK and LED checks remain unresolved.
+
+- MQTT LAN recovered at `192.168.1.216:1883`. Live Node-RED LAN broker deploy returned HTTP 200. The S3 USB setup accepted a host-only update (`WIFI_SETUP_OK`), and the restored IndoorS3 app0 passed flash hash verification. Before the update S3 serial saw both switch modules over ESP-NOW but attempted MQTT at the old IP.
+- Live dashboard test passed for SW01/J3 and SW02/J4: ON then OFF from Node-RED and again from ThingsBoard. Node-RED showed confirmed ON and confirmed OFF for both after each dashboard's commands. Both ended OFF. Physical LEDs were not observed. The existing ThingsBoard SW02 status card still displayed false during the cloud ON check, while Node-RED confirmed ON.
+- ThingsBoard status cards now use device SW01/J3 and SW02/J4 with telemetry key `switch_state` and explicit outdoor labels. After saving, both cards showed fresh `true` after ON and fresh `false` after OFF. Both switches ended OFF.

@@ -4,6 +4,7 @@
 .pio/
 /gateway/mqtt/
 /gateway/context/
+/gateway/node_modules/
 
 .env
 .env.*

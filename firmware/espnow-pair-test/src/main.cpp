@@ -5,6 +5,9 @@
 #include <esp_idf_version.h>
 #include <atomic>
 #include <cstring>
+#ifdef SMART_HOME_OUTDOOR_PORTS
+#include "../../arduino/common/module_contract.h"
+#endif
 #ifdef BENCH_ESPNOW_OTA
 #include "bench_ota.h"
 #endif
@@ -119,8 +122,44 @@ void registerPeer(const uint8_t *mac) {
     peerRegistered = esp_now_add_peer(&peer) == ESP_OK;
 }
 
+#ifdef SMART_HOME_OUTDOOR_PORTS
+struct SwitchPort { uint8_t id, feedback, control; bool outputEnabled; int adc = 0; };
+SwitchPort switchPorts[] = {{33, 16, 17, false}, {32, 25, 18, false}};
+
+smart_home::ModuleKind scanPort(SwitchPort &port) {
+    int sum = 0;
+    for (int i = 0; i < 20; ++i) {
+        sum += analogRead(port.id);
+        delayMicroseconds(200);
+    }
+    port.adc = sum / 20;
+    const auto kind = smart_home::classifyModule(port.adc);
+    const bool available = kind == smart_home::ModuleKind::SwitchHigh;
+    if (!available && port.outputEnabled) {
+        digitalWrite(port.control, LOW);
+        pinMode(port.control, INPUT);
+        port.outputEnabled = false;
+    }
+    return kind;
+}
+#endif
+
 void sendInfo() {
+#ifdef SMART_HOME_OUTDOOR_PORTS
+    for (uint8_t index = 0; index < 2; ++index) {
+        auto &port = switchPorts[index];
+        const auto kind = scanPort(port);
+        const bool available = kind == smart_home::ModuleKind::SwitchHigh;
+        if (available) pinMode(port.feedback, INPUT_PULLUP);
+        const bool actual = available && digitalRead(port.feedback) == LOW;
+        const uint8_t flags = static_cast<uint8_t>(0x40 + index + (static_cast<uint8_t>(kind) << 1));
+        Serial.printf("PORT J%u adc=%d kind=%u opto=%u\n", index + 3, port.adc, static_cast<unsigned>(kind), actual);
+        sendPacket(Packet{kPacketMagic, kInfo, localRole(), ++txSequence, actual, 0, 0, flags});
+        delay(15);
+    }
+#else
     sendPacket(Packet{kPacketMagic, kInfo, localRole(), ++txSequence, switchState, 0, 0, 1});
+#endif
 }
 
 void sendCommand(bool value) {
@@ -148,10 +187,33 @@ void handlePacket(const RxMessage &message) {
                       static_cast<unsigned long>(packet.sequence), packet.temperature, packet.humidity,
                       packet.switchState ? "ON" : "OFF", packet.simulated);
     } else if (packet.type == kCommand && localRole() == kOutdoor) {
+#ifdef SMART_HOME_OUTDOOR_PORTS
+        const uint8_t channel = packet.simulated;
+        if (channel != 0x40 && channel != 0x41) return;
+        auto &port = switchPorts[channel - 0x40];
+        const bool available = scanPort(port) == smart_home::ModuleKind::SwitchHigh;
+        bool actual = false;
+        if (available) {
+            if (!port.outputEnabled) {
+                pinMode(port.feedback, INPUT_PULLUP);
+                digitalWrite(port.control, LOW);
+                pinMode(port.control, OUTPUT);
+                port.outputEnabled = true;
+            }
+            digitalWrite(port.control, packet.switchState ? HIGH : LOW);
+            delay(25);
+            actual = digitalRead(port.feedback) == LOW;
+        }
+        const uint8_t result = available ? channel : static_cast<uint8_t>(channel | 0x80);
+        Serial.printf("SW0%u requested=%u opto=%u available=%u\n",
+                      channel - 0x40 + 2, packet.switchState, actual, available);
+        sendPacket(Packet{kPacketMagic, kAck, localRole(), packet.sequence, actual, 0, 0, result});
+#else
         switchState = packet.switchState;
         Serial.printf("COMMAND outdoor request=%lu switch=%s simulated=YES\n",
                       static_cast<unsigned long>(packet.sequence), switchState ? "ON" : "OFF");
         sendPacket(Packet{kPacketMagic, kAck, localRole(), packet.sequence, switchState, 0, 0, 0});
+#endif
     } else if (packet.type == kAck && localRole() == kParent) {
         Serial.printf("ACK outdoor request=%lu switch=%s\n",
                       static_cast<unsigned long>(packet.sequence), packet.switchState ? "ON" : "OFF");
@@ -241,11 +303,26 @@ void loop() {
     RxMessage message{};
     while (rxQueue && xQueueReceive(rxQueue, &message, 0) == pdTRUE) handlePacket(message);
     const uint32_t now = millis();
+#ifdef SMART_HOME_OUTDOOR_PORTS
+    static uint32_t scannedAt = 0;
+    if (now - scannedAt >= 250) {
+        scannedAt = now;
+        for (auto &port : switchPorts) scanPort(port);
+    }
+#else
     handleSerial();
+#endif
 #ifdef BENCH_ESPNOW_OTA
     bench_ota::poll(localRole() == kParent, FIRMWARE_VERSION);
 #endif
-    if (localRole() == kOutdoor && now - lastTelemetryAt >= kTelemetryIntervalMs) sendOutdoorTelemetry();
+    if (localRole() == kOutdoor && now - lastTelemetryAt >= kTelemetryIntervalMs) {
+#ifdef SMART_HOME_OUTDOOR_PORTS
+        sendInfo();
+        lastTelemetryAt = now;
+#else
+        sendOutdoorTelemetry();
+#endif
+    }
     if (now - lastHelloAt >= kHelloIntervalMs && !peerKnown) {
         lastHelloAt = now;
         sendPacket(Packet{kPacketMagic, kHello, localRole(), ++txSequence, switchState, 0, 0, 1});

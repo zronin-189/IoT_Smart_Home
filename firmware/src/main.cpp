@@ -3,6 +3,7 @@
 #include <atomic>
 #include <cJSON.h>
 #include <esp_now.h>
+#include <esp_idf_version.h>
 #include <esp_timer.h>
 #include <esp_wifi.h>
 #include <memory>
@@ -10,6 +11,9 @@
 
 #include "network_config.h"
 #include "ota_update.h"
+#ifdef SMART_HOME_TWO_OUTDOOR_SWITCHES
+#include "../arduino/common/module_contract.h"
+#endif
 #ifdef ENABLE_SW02_OTA_RELAY
 #include "../espnow-pair-test/src/ota_frame.h"
 #endif
@@ -103,6 +107,15 @@ constexpr char kChildAckTopic[] = "home/" CHILD_DEVICE_ID "/ack";
 constexpr char kOtaCommandTopic[] = "home/" DEVICE_ID "/ota/cmd";
 constexpr char kOtaStatusTopic[] = "home/" DEVICE_ID "/ota/status";
 #endif
+constexpr char kSecondChannelCommandTopic[] = "home/SW02/cmd";
+constexpr char kSecondChannelStateTopic[] = "home/SW02/state";
+constexpr char kSecondChannelAckTopic[] = "home/SW02/ack";
+constexpr char kSecondChannelStatusTopic[] = "home/SW02/status";
+#ifdef SMART_HOME_TWO_OUTDOOR_SWITCHES
+constexpr uint8_t kOutdoorFirst = 0x40;
+#else
+constexpr uint8_t kOutdoorFirst = 0;
+#endif
 constexpr size_t kRequestIdSize = 65;
 constexpr size_t kMaxCommandSize = 512;
 constexpr uint32_t kPacketMagic = 0x53484E31;
@@ -114,8 +127,8 @@ struct __attribute__((packed)) Packet {
   float temperature; float humidity; uint8_t simulated;
 };
 struct RxMessage { uint8_t mac[6]; Packet packet; };
-struct PendingCommand { char id[kRequestIdSize] = {}; uint32_t sequence = 0; bool value = false; uint32_t startedAt = 0; };
-struct CommandRequest { char id[kRequestIdSize] = {}; bool value = false; bool child = false; };
+struct PendingCommand { char id[kRequestIdSize] = {}; uint32_t sequence = 0; bool value = false; uint32_t startedAt = 0; bool second = false; };
+struct CommandRequest { char id[kRequestIdSize] = {}; bool value = false; bool child = false; bool second = false; };
 struct CommandResult {
   char id[kRequestIdSize] = {};
   bool value = false;
@@ -221,7 +234,14 @@ void publishChildPresence(bool online) {
   if (infoLength > 0 && static_cast<size_t>(infoLength) < sizeof(info)) publishControl(kChildInfoTopic, info, true);
   char status[64];
   snprintf(status, sizeof(status), "{\"online\":%s}", online ? "true" : "false");
+#ifdef SMART_HOME_TWO_OUTDOOR_SWITCHES
+  if (!online) {
+    publishControl(kChildStatusTopic, status, true);
+    publishControl(kSecondChannelStatusTopic, status, true);
+  }
+#else
   publishControl(kChildStatusTopic, status, true);
+#endif
 }
 
 #ifdef ENABLE_SW02_OTA_RELAY
@@ -271,9 +291,23 @@ void onEspNowReceive(const uint8_t *mac, const uint8_t *data, int length) {
   if (message.packet.magic == kPacketMagic) xQueueSend(espNowQueue, &message, 0);
 }
 
+#if ESP_IDF_VERSION_MAJOR >= 5
+void onEspNowReceiveV5(const esp_now_recv_info_t *info, const uint8_t *data, int length) {
+  if (info) onEspNowReceive(info->src_addr, data, length);
+}
+#endif
+
 bool startEspNow() {
   if (espNowReady) return true;
-  if (esp_now_init() != ESP_OK || esp_now_register_recv_cb(onEspNowReceive) != ESP_OK) return false;
+#ifdef SMART_HOME_TWO_OUTDOOR_SWITCHES
+  WiFi.setSleep(false);
+#endif
+  if (esp_now_init() != ESP_OK) return false;
+#if ESP_IDF_VERSION_MAJOR >= 5
+  if (esp_now_register_recv_cb(onEspNowReceiveV5) != ESP_OK) return false;
+#else
+  if (esp_now_register_recv_cb(onEspNowReceive) != ESP_OK) return false;
+#endif
   uint8_t channel = 0;
   wifi_second_chan_t second = WIFI_SECOND_CHAN_NONE;
   if (esp_wifi_get_channel(&channel, &second) != ESP_OK) return false;
@@ -301,13 +335,14 @@ void publishChildTelemetry(const Packet &packet) {
 }
 
 void handleEspNow() {
-  if (!espNowReady) return;
+  if (!commandQueue) return;
   CommandRequest request{};
   while (xQueueReceive(commandQueue, &request, 0) == pdTRUE) {
+    const char *childAck = request.second ? kSecondChannelAckTopic : kChildAckTopic;
     bool duplicate = false;
     for (const auto &result : recentCommands) {
       if (strcmp(result.id, request.id) == 0) {
-        publishAckTo(request.child ? kChildAckTopic : kAckTopic, request.id, result.value,
+        publishAckTo(request.child ? childAck : kAckTopic, request.id, result.value,
                      request.value == result.value ? nullptr : "request_id_conflict");
         duplicate = true;
         break;
@@ -324,21 +359,23 @@ void handleEspNow() {
       continue;
     }
     if (pendingCommand.id[0]) {
-      if (strcmp(pendingCommand.id, request.id) != 0) publishAckTo(kChildAckTopic, request.id, false, "busy");
+      if (strcmp(pendingCommand.id, request.id) != 0) publishAckTo(childAck, request.id, false, "busy");
       continue;
     }
-    if (!childKnown) { publishAckTo(kChildAckTopic, request.id, false, "child_offline"); continue; }
-    Packet command{kPacketMagic, kCommand, kRoleParent, ++espNowSequence, request.value, 0, 0, 0};
+    if (!childKnown) { publishAckTo(childAck, request.id, false, "child_offline"); continue; }
+    Packet command{kPacketMagic, kCommand, kRoleParent, ++espNowSequence, request.value, 0, 0, static_cast<uint8_t>(kOutdoorFirst + request.second)};
     if (esp_now_send(childMac, reinterpret_cast<const uint8_t *>(&command), sizeof(command)) != ESP_OK) {
-      publishAckTo(kChildAckTopic, request.id, false, "espnow_send");
+      publishAckTo(childAck, request.id, false, "espnow_send");
       continue;
     }
     strncpy(pendingCommand.id, request.id, sizeof(pendingCommand.id) - 1);
     pendingCommand.sequence = command.sequence;
     pendingCommand.value = request.value;
+    pendingCommand.second = request.second;
     pendingCommand.startedAt = millis();
     Serial.printf("ESP_NOW_COMMAND request=%s state=%s\n", request.id, request.value ? "ON" : "OFF");
   }
+  if (!espNowReady) return;
   RxMessage message{};
   while (xQueueReceive(espNowQueue, &message, 0) == pdTRUE) {
     const Packet &packet = message.packet;
@@ -367,12 +404,46 @@ void handleEspNow() {
       esp_now_send(childMac, reinterpret_cast<const uint8_t *>(&hello), sizeof(hello));
       Serial.printf("ESP_NOW_CHILD mac=%02X:%02X:%02X:%02X:%02X:%02X\n",
                     childMac[0], childMac[1], childMac[2], childMac[3], childMac[4], childMac[5]);
+#ifdef SMART_HOME_TWO_OUTDOOR_SWITCHES
+    } else if (packet.type == kInfo && (packet.simulated & 0xf0) == 0x40) {
+      using smart_home::ModuleKind;
+      const bool second = (packet.simulated & 1) != 0;
+      const auto kind = static_cast<ModuleKind>((packet.simulated >> 1) & 7);
+      const bool available = kind == ModuleKind::SwitchHigh;
+      const char *name = "invalid";
+      switch (kind) {
+        case ModuleKind::Empty: name = "empty"; break;
+        case ModuleKind::Invalid: break;
+        case ModuleKind::SwitchHigh: name = "switch"; break;
+        case ModuleKind::Dht11: name = "dht11"; break;
+        case ModuleKind::LightDigital: name = "light"; break;
+      }
+      char status[96];
+      snprintf(status, sizeof(status), "{\"online\":%s,\"module_kind\":\"%s\"}",
+               available ? "true" : "false", name);
+      Serial.printf("PORT_RX J%u module=%s opto=%u mqtt=%u\n", second ? 4 : 3, name, packet.switchState, mqttConnected.load());
+      publishControl(second ? kSecondChannelStatusTopic : kChildStatusTopic, status, true);
+      if (available)
+        publishStateTo(second ? kSecondChannelStateTopic : kChildStateTopic, nullptr, packet.switchState);
+#endif
     } else if (packet.type == kTelemetry) {
+#ifndef SMART_HOME_TWO_OUTDOOR_SWITCHES
       publishStateTo(kChildStateTopic, nullptr, packet.switchState);
+#endif
       publishChildTelemetry(packet);
     } else if (packet.type == kAck && pendingCommand.id[0] && packet.sequence == pendingCommand.sequence) {
-      publishStateTo(kChildStateTopic, pendingCommand.id, packet.switchState);
-      publishAckTo(kChildAckTopic, pendingCommand.id, packet.switchState,
+      const auto channel = static_cast<uint8_t>(kOutdoorFirst + pendingCommand.second);
+      if ((packet.simulated & 0x7f) != channel) continue;
+      const bool available = (packet.simulated & 0x80) == 0;
+      const char *ack = pendingCommand.second ? kSecondChannelAckTopic : kChildAckTopic;
+      if (!available) {
+        publishAckTo(ack, pendingCommand.id, false, "module_unavailable");
+        pendingCommand = {};
+        continue;
+      }
+      publishStateTo(pendingCommand.second ? kSecondChannelStateTopic : kChildStateTopic,
+                     pendingCommand.id, packet.switchState);
+      publishAckTo(ack, pendingCommand.id, packet.switchState,
                    packet.switchState == pendingCommand.value ? nullptr : "state_mismatch");
       strcpy(recentCommands[nextCommand].id, pendingCommand.id);
       recentCommands[nextCommand].value = packet.switchState;
@@ -386,14 +457,24 @@ void handleEspNow() {
     publishChildPresence(false);
   }
   if (pendingCommand.id[0] && millis() - pendingCommand.startedAt > 3000) {
-    publishAckTo(kChildAckTopic, pendingCommand.id, false, "child_timeout");
+    publishAckTo(pendingCommand.second ? kSecondChannelAckTopic : kChildAckTopic, pendingCommand.id, false, "child_timeout");
     pendingCommand = {};
   }
 }
 
 void handleCommand(const esp_mqtt_event_t &event) {
-  const bool child = event.topic_len == sizeof(kChildCommandTopic) - 1 &&
-      memcmp(event.topic, kChildCommandTopic, sizeof(kChildCommandTopic) - 1) == 0;
+#ifdef SMART_HOME_TWO_OUTDOOR_SWITCHES
+  const bool second = event.topic_len == sizeof(kSecondChannelCommandTopic) - 1 &&
+      memcmp(event.topic, kSecondChannelCommandTopic, sizeof(kSecondChannelCommandTopic) - 1) == 0;
+#else
+  const bool second = false;
+#endif
+#ifdef SMART_HOME_DIRECT_ONLY
+  const bool child = false;
+#else
+  const bool child = second || (event.topic_len == sizeof(kChildCommandTopic) - 1 &&
+      memcmp(event.topic, kChildCommandTopic, sizeof(kChildCommandTopic) - 1) == 0);
+#endif
   const bool parent = event.topic_len == sizeof(kCommandTopic) - 1 &&
       memcmp(event.topic, kCommandTopic, sizeof(kCommandTopic) - 1) == 0;
   if (event.retain || event.current_data_offset || event.data_len != event.total_data_len ||
@@ -418,15 +499,16 @@ void handleCommand(const esp_mqtt_event_t &event) {
   const cJSON *schema = cJSON_GetObjectItemCaseSensitive(command.get(), "schema_version");
   if (!cJSON_IsString(action) || strcmp(action->valuestring, "set_switch") ||
       !cJSON_IsBool(value) || (schema && (!cJSON_IsNumber(schema) || schema->valuedouble != 1))) {
-    publishAckTo(child ? kChildAckTopic : kAckTopic, id, false, "invalid_command");
+    publishAckTo(second ? kSecondChannelAckTopic : (child ? kChildAckTopic : kAckTopic), id, false, "invalid_command");
     return;
   }
   CommandRequest request{};
   strncpy(request.id, id, sizeof(request.id) - 1);
   request.value = cJSON_IsTrue(value);
   request.child = child;
+  request.second = second;
   if (!commandQueue || xQueueSend(commandQueue, &request, 0) != pdTRUE)
-    publishAckTo(child ? kChildAckTopic : kAckTopic, id, false, "busy");
+    publishAckTo(second ? kSecondChannelAckTopic : (child ? kChildAckTopic : kAckTopic), id, false, "busy");
 }
 
 #ifdef ENABLE_OTA
@@ -512,6 +594,21 @@ void onMqttEvent(void *, esp_event_base_t, int32_t event, void *eventData) {
 
 void startMqtt() {
   esp_mqtt_client_config_t config{};
+#if ESP_IDF_VERSION_MAJOR >= 5
+  config.broker.address.hostname = network.host;
+  config.broker.address.port = network.port;
+  config.broker.address.transport = MQTT_TRANSPORT_OVER_TCP;
+  config.credentials.client_id = "esp-" DEVICE_ID;
+  config.credentials.username = network.username;
+  config.credentials.authentication.password = network.mqttPassword;
+  config.network.timeout_ms = 1500;
+  config.network.reconnect_timeout_ms = 5000;
+  config.session.keepalive = 20;
+  config.session.last_will.topic = kStatusTopic;
+  config.session.last_will.msg = "{\"online\":false}";
+  config.session.last_will.qos = 1;
+  config.session.last_will.retain = 1;
+#else
   config.host = network.host;
   config.port = network.port;
   config.transport = MQTT_TRANSPORT_OVER_TCP;
@@ -525,6 +622,7 @@ void startMqtt() {
   config.lwt_msg = "{\"online\":false}";
   config.lwt_qos = 1;
   config.lwt_retain = 1;
+#endif
   mqtt = esp_mqtt_client_init(&config);
   if (!mqtt) {
     Serial.println("mqtt init failed");
@@ -642,7 +740,9 @@ void loop() {
     probe.stop();
     mqttTcpProbeDone = true;
   }
+#ifndef SMART_HOME_DIRECT_ONLY
   if (!espNowReady && !startEspNow()) Serial.println("espnow start failed");
+#endif
   if (!mqtt) {
     startMqtt();
   } else if (mqttConnected.load()) {

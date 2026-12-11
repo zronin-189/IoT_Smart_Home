@@ -1,0 +1,1647 @@
+[
+  {
+    "id": "phase1",
+    "type": "tab",
+    "label": "Local MQTT Ingress"
+  },
+  {
+    "id": "local-ui",
+    "type": "tab",
+    "label": "Local UI"
+  },
+  {
+    "id": "thingsboard-adapter",
+    "type": "tab",
+    "label": "ThingsBoard Adapter"
+  },
+  {
+    "id": "ota-tab",
+    "type": "tab",
+    "label": "Local OTA"
+  },
+  {
+    "id": "tb_broker_cfg",
+    "type": "mqtt-broker",
+    "name": "ThingsBoard Cloud",
+    "broker": "eu.thingsboard.cloud",
+    "port": "1883",
+    "clientid": "",
+    "autoConnect": true,
+    "usetls": false,
+    "protocolVersion": "4",
+    "keepalive": "60",
+    "cleansession": true,
+    "autoUnsubscribe": true,
+    "birthTopic": "",
+    "birthQos": "0",
+    "birthPayload": "",
+    "birthMsg": {},
+    "closeTopic": "",
+    "closeQos": "0",
+    "closePayload": "",
+    "closeMsg": {},
+    "willTopic": "",
+    "willQos": "0",
+    "willPayload": "",
+    "willMsg": {},
+    "userProps": "",
+    "sessionExpiry": ""
+  },
+  {
+    "id": "lan-broker",
+    "type": "mqtt-broker",
+    "name": "LAN broker",
+    "broker": "${GATEWAY_LAN_IP}",
+    "port": "1883",
+    "clientid": "",
+    "usetls": false,
+    "protocolVersion": "4",
+    "keepalive": "60",
+    "cleansession": true
+  },
+  {
+    "id": "telemetry-theme",
+    "type": "ui-theme",
+    "name": "Smart Home",
+    "colors": {
+      "surface": "#ffffff",
+      "primary": "#176c85",
+      "bgPage": "#f4f7fa",
+      "groupBg": "#ffffff",
+      "groupOutline": "#dde5eb"
+    },
+    "sizes": {
+      "density": "default",
+      "pagePadding": "12px",
+      "groupGap": "12px",
+      "groupBorderRadius": "6px",
+      "widgetGap": "12px"
+    }
+  },
+  {
+    "id": "overview-page",
+    "type": "ui-page",
+    "name": "Tổng quan",
+    "ui": "48e2d5244d7464fc",
+    "path": "/overview",
+    "icon": "home",
+    "layout": "grid",
+    "theme": "telemetry-theme",
+    "order": 1,
+    "visible": true
+  },
+  {
+    "id": "ota-page",
+    "type": "ui-page",
+    "name": "OTA",
+    "ui": "48e2d5244d7464fc",
+    "path": "/ota",
+    "icon": "system_update_alt",
+    "layout": "grid",
+    "theme": "telemetry-theme",
+    "order": 4,
+    "visible": true
+  },
+  {
+    "id": "system-page",
+    "type": "ui-page",
+    "name": "Hệ thống",
+    "ui": "48e2d5244d7464fc",
+    "path": "/system",
+    "icon": "settings",
+    "layout": "grid",
+    "theme": "telemetry-theme",
+    "order": 5,
+    "visible": true
+  },
+  {
+    "id": "overview-group",
+    "type": "ui-group",
+    "name": "Tổng quan gateway",
+    "page": "overview-page",
+    "width": "12",
+    "height": "1",
+    "order": 1,
+    "showTitle": true,
+    "visible": true,
+    "disabled": false
+  },
+  {
+    "id": "system-group",
+    "type": "ui-group",
+    "name": "Trạng thái hệ thống",
+    "page": "system-page",
+    "width": "12",
+    "height": "1",
+    "order": 1,
+    "showTitle": true,
+    "visible": true,
+    "disabled": false
+  },
+  {
+    "id": "r0-iot-page",
+    "type": "ui-page",
+    "name": "Topology (MOCK)",
+    "ui": "48e2d5244d7464fc",
+    "path": "/topology-mock",
+    "icon": "hub",
+    "layout": "grid",
+    "theme": "telemetry-theme",
+    "order": 6,
+    "visible": true
+  },
+  {
+    "id": "r0-iot-group",
+    "type": "ui-group",
+    "name": "Home → Room → Node → Channel · MOCK ONLY",
+    "page": "r0-iot-page",
+    "width": "12",
+    "height": "1",
+    "order": 1,
+    "showTitle": true,
+    "visible": true,
+    "disabled": false
+  },
+  {
+    "id": "telemetry-page",
+    "type": "ui-page",
+    "name": "Ngoài trời",
+    "ui": "48e2d5244d7464fc",
+    "path": "/devices",
+    "icon": "devices",
+    "layout": "grid",
+    "theme": "telemetry-theme",
+    "order": 3,
+    "visible": true
+  },
+  {
+    "id": "telemetry-group",
+    "type": "ui-group",
+    "name": "Telemetry",
+    "page": "telemetry-page",
+    "width": "12",
+    "height": "1",
+    "order": 1,
+    "showTitle": false,
+    "visible": false,
+    "disabled": false
+  },
+  {
+    "id": "control-group",
+    "type": "ui-group",
+    "name": "Công tắc ảo",
+    "page": "telemetry-page",
+    "width": "12",
+    "height": "1",
+    "order": 2,
+    "showTitle": true,
+    "visible": false,
+    "disabled": false
+  },
+  {
+    "id": "device-group",
+    "type": "ui-group",
+    "name": "Thiết bị và gateway",
+    "page": "telemetry-page",
+    "width": "12",
+    "height": "1",
+    "order": 3,
+    "showTitle": true,
+    "visible": false,
+    "disabled": false
+  },
+  {
+    "id": "ota-group",
+    "type": "ui-group",
+    "name": "Firmware SW01",
+    "page": "ota-page",
+    "width": "12",
+    "height": "1",
+    "order": 1,
+    "showTitle": true,
+    "visible": true,
+    "disabled": false
+  },
+  {
+    "id": "schedule-group",
+    "type": "ui-group",
+    "name": "Hẹn giờ SW01",
+    "page": "telemetry-page",
+    "width": "12",
+    "height": "1",
+    "order": 4,
+    "showTitle": true,
+    "visible": false,
+    "disabled": false
+  },
+  {
+    "id": "scene-group",
+    "type": "ui-group",
+    "name": "Cảnh",
+    "page": "telemetry-page",
+    "width": "12",
+    "height": "1",
+    "order": 5,
+    "showTitle": true,
+    "visible": false,
+    "disabled": false
+  },
+  {
+    "id": "telemetry-in",
+    "type": "mqtt in",
+    "z": "phase1",
+    "name": "Telemetry",
+    "topic": "home/+/telemetry",
+    "qos": "0",
+    "datatype": "utf8",
+    "broker": "lan-broker",
+    "inputs": 0,
+    "x": 150,
+    "y": 100,
+    "wires": [
+      [
+        "validate-telemetry"
+      ]
+    ]
+  },
+  {
+    "id": "validate-telemetry",
+    "type": "function",
+    "z": "phase1",
+    "name": "Validate and timestamp",
+    "func": "const topic = /^home\\/([A-Za-z0-9_-]{1,32})\\/telemetry$/.exec(msg.topic);\nlet data;\nif (!topic || !global.get(\"deviceRegistry\").has(topic[1]) || typeof msg.payload !== 'string' || msg.payload.length > 1024 || msg.retain) return null;\ntry {\n    data = JSON.parse(msg.payload);\n} catch {\n    return null;\n}\nif (!data || data.schema_version !== 1 || typeof data.simulated !== 'boolean' ||\n    !Number.isInteger(data.seq) || data.seq < 0 || data.seq > 0xffffffff ||\n    !Number.isSafeInteger(data.uptime_s) || data.uptime_s < 0 ||\n    !Number.isInteger(data.rssi) || !['temperature', 'humidity', 'power'].every(key => Number.isFinite(data[key]))) return null;\nconst {schema_version, seq, temperature, humidity, power, rssi, uptime_s, simulated} = data;\nmsg.deviceId = topic[1];\nmsg.timestamp = Date.now();\nmsg.payload = {schema_version, seq, temperature, humidity, power, rssi, uptime_s, simulated};\nif (Object.hasOwn(data, \"mqtt_uptime_s\")) {\n    if (!Number.isSafeInteger(data.mqtt_uptime_s) || data.mqtt_uptime_s < 0 || data.mqtt_uptime_s > uptime_s) return null;\n    msg.payload.mqtt_uptime_s = data.mqtt_uptime_s;\n}\nif (data.sensor_kind === 'dht11' && (data.sensor_port === 'J3' || data.sensor_port === 'J4')) {\n    msg.payload.sensor_kind = data.sensor_kind;\n    msg.payload.sensor_port = data.sensor_port;\n}\nreturn msg;",
+    "outputs": 1,
+    "x": 380,
+    "y": 100,
+    "wires": [
+      [
+        "telemetry-debug",
+        "local-telemetry-out"
+      ]
+    ]
+  },
+  {
+    "id": "telemetry-debug",
+    "type": "debug",
+    "z": "phase1",
+    "name": "Telemetry đã kiểm tra",
+    "active": true,
+    "tosidebar": true,
+    "console": true,
+    "complete": "payload",
+    "targetType": "msg",
+    "x": 650,
+    "y": 80,
+    "wires": []
+  },
+  {
+    "id": "local-telemetry-out",
+    "type": "link out",
+    "z": "phase1",
+    "name": "Validated telemetry",
+    "mode": "link",
+    "links": [
+      "local-telemetry-in",
+      "thingsboard-telemetry-in",
+      "ota-telemetry-in"
+    ],
+    "x": 605,
+    "y": 140,
+    "wires": []
+  },
+  {
+    "id": "local-telemetry-in",
+    "type": "link in",
+    "z": "local-ui",
+    "name": "Validated telemetry",
+    "links": [
+      "local-telemetry-out"
+    ],
+    "x": 125,
+    "y": 100,
+    "wires": [
+      [
+        "dht11-chart-input"
+      ]
+    ]
+  },
+  {
+    "id": "telemetry-display-format",
+    "type": "function",
+    "z": "local-ui",
+    "name": "Format latest sample",
+    "func": "const p = msg.payload;\nmsg.payload = `${msg.sensorLabel} · ${p.temperature} °C · ${p.humidity} %`;\nreturn msg;",
+    "outputs": 1,
+    "x": 300,
+    "y": 80,
+    "wires": [
+      [
+        "telemetry-summary"
+      ]
+    ]
+  },
+  {
+    "id": "telemetry-summary",
+    "type": "ui-text",
+    "z": "local-ui",
+    "group": "telemetry-group",
+    "order": 1,
+    "width": 12,
+    "height": 1,
+    "name": "Latest sample",
+    "label": "Mẫu mới nhất",
+    "format": "{{msg.payload}}",
+    "layout": "col-center",
+    "x": 510,
+    "y": 80,
+    "wires": []
+  },
+  {
+    "id": "temperature-dht11-chart",
+    "type": "ui-chart",
+    "z": "local-ui",
+    "group": "telemetry-group",
+    "name": "DHT11 temperature",
+    "label": "Nhiệt độ DHT11 (°C)",
+    "order": 2,
+    "chartType": "line",
+    "category": "sensorLabel",
+    "categoryType": "msg",
+    "xAxisProperty": "timestamp",
+    "xAxisPropertyType": "msg",
+    "xAxisType": "time",
+    "xAxisFormatType": "auto",
+    "yAxisProperty": "payload.temperature",
+    "yAxisPropertyType": "msg",
+    "action": "append",
+    "pointShape": "circle",
+    "pointRadius": 2,
+    "showLegend": true,
+    "removeOlder": 30,
+    "removeOlderUnit": "60",
+    "removeOlderPoints": "360",
+    "colors": [
+      "#176c85"
+    ],
+    "textColorDefault": true,
+    "gridColorDefault": true,
+    "width": 12,
+    "height": 4,
+    "interpolation": "linear",
+    "x": 380,
+    "y": 130,
+    "wires": [
+      []
+    ]
+  },
+  {
+    "id": "control-display-in",
+    "type": "link in",
+    "z": "local-ui",
+    "name": "State from ESP32",
+    "links": [
+      "control-display-out"
+    ],
+    "x": 125,
+    "y": 230,
+    "wires": [
+      [
+        "control-display-route"
+      ]
+    ]
+  },
+  {
+    "id": "control-display",
+    "type": "ui-text",
+    "z": "local-ui",
+    "group": "control-group",
+    "order": 1,
+    "width": 12,
+    "height": 1,
+    "name": "Confirmed state",
+    "label": "Trạng thái SW01",
+    "format": "{{msg.payload}}",
+    "layout": "col-center",
+    "x": 380,
+    "y": 230,
+    "wires": []
+  },
+  {
+    "id": "control-intent-out",
+    "type": "link out",
+    "z": "local-ui",
+    "name": "Local ON/OFF action",
+    "mode": "link",
+    "links": [
+      "control-intent-in"
+    ],
+    "x": 370,
+    "y": 300,
+    "wires": []
+  },
+  {
+    "id": "switch-on",
+    "type": "ui-button",
+    "z": "local-ui",
+    "group": "control-group",
+    "name": "Bật SW01",
+    "label": "Bật SW01",
+    "order": 3,
+    "width": 6,
+    "height": 1,
+    "icon": "",
+    "iconPosition": "left",
+    "payload": "true",
+    "payloadType": "bool",
+    "topic": "control/local/SW01",
+    "topicType": "str",
+    "enableClick": true,
+    "enablePointerdown": false,
+    "enablePointerup": false,
+    "x": 155,
+    "y": 310,
+    "wires": [
+      [
+        "control-intent-out"
+      ]
+    ]
+  },
+  {
+    "id": "switch-off",
+    "type": "ui-button",
+    "z": "local-ui",
+    "group": "control-group",
+    "name": "Tắt SW01",
+    "label": "Tắt SW01",
+    "order": 4,
+    "width": 6,
+    "height": 1,
+    "icon": "",
+    "iconPosition": "left",
+    "payload": "false",
+    "payloadType": "bool",
+    "topic": "control/local/SW01",
+    "topicType": "str",
+    "enableClick": true,
+    "enablePointerdown": false,
+    "enablePointerup": false,
+    "x": 155,
+    "y": 360,
+    "wires": [
+      [
+        "control-intent-out"
+      ]
+    ]
+  },
+  {
+    "id": "device-display-in",
+    "type": "link in",
+    "z": "local-ui",
+    "name": "Device presence",
+    "links": [
+      "device-display-out"
+    ],
+    "x": 125,
+    "y": 430,
+    "wires": [
+      [
+        "device-display-filter"
+      ]
+    ]
+  },
+  {
+    "id": "device-display-filter",
+    "type": "function",
+    "z": "local-ui",
+    "name": "Select presence row",
+    "func": "return ['SW01', 'SW02', 'broker', 'SW03'].map(id => msg.topic === id ? msg : null);",
+    "outputs": 4,
+    "x": 300,
+    "y": 430,
+    "wires": [
+      [
+        "device-display-SW01"
+      ],
+      [
+        "device-display-SW02"
+      ],
+      [
+        "device-display-broker"
+      ],
+      [
+        "device-display-SW03"
+      ]
+    ]
+  },
+  {
+    "id": "device-display-SW01",
+    "type": "ui-text",
+    "z": "local-ui",
+    "group": "device-group",
+    "order": 1,
+    "width": 12,
+    "height": 1,
+    "name": "SW01",
+    "label": "SW01",
+    "format": "{{msg.payload}}",
+    "layout": "col-center",
+    "x": 510,
+    "y": 440,
+    "wires": []
+  },
+  {
+    "id": "device-display-SW02",
+    "type": "ui-text",
+    "z": "local-ui",
+    "group": "device-group",
+    "order": 2,
+    "width": 12,
+    "height": 1,
+    "name": "Ngoài trời / J3 · SW01",
+    "label": "Ngoài trời / J3 · SW01",
+    "format": "{{msg.payload}}",
+    "layout": "col-center",
+    "x": 510,
+    "y": 480,
+    "wires": []
+  },
+  {
+    "id": "device-display-broker",
+    "type": "ui-text",
+    "z": "local-ui",
+    "group": "device-group",
+    "order": 3,
+    "width": 12,
+    "height": 1,
+    "name": "broker",
+    "label": "Gateway → MQTT LAN",
+    "format": "{{msg.payload}}",
+    "layout": "col-center",
+    "x": 510,
+    "y": 520,
+    "wires": []
+  },
+  {
+    "id": "ota-ui-check",
+    "type": "ui-button",
+    "z": "local-ui",
+    "group": "ota-group",
+    "name": "Kiểm tra bản mới",
+    "label": "Kiểm tra bản mới",
+    "order": 1,
+    "width": 4,
+    "height": 1,
+    "icon": "",
+    "iconPosition": "left",
+    "payload": "check",
+    "payloadType": "str",
+    "topic": "ota/local",
+    "topicType": "str",
+    "enableClick": true,
+    "enablePointerdown": false,
+    "enablePointerup": false,
+    "x": 175,
+    "y": 520,
+    "wires": [
+      [
+        "ota-intent-out"
+      ]
+    ]
+  },
+  {
+    "id": "ota-ui-prepare",
+    "type": "ui-button",
+    "z": "local-ui",
+    "group": "ota-group",
+    "name": "Chuẩn bị cài",
+    "label": "Chuẩn bị cài",
+    "order": 2,
+    "width": 4,
+    "height": 1,
+    "icon": "",
+    "iconPosition": "left",
+    "payload": "prepare",
+    "payloadType": "str",
+    "topic": "ota/local",
+    "topicType": "str",
+    "enableClick": true,
+    "enablePointerdown": false,
+    "enablePointerup": false,
+    "x": 175,
+    "y": 560,
+    "wires": [
+      [
+        "ota-intent-out"
+      ]
+    ]
+  },
+  {
+    "id": "ota-ui-install",
+    "type": "ui-button",
+    "z": "local-ui",
+    "group": "ota-group",
+    "name": "Xác nhận cài",
+    "label": "Xác nhận cài",
+    "order": 3,
+    "width": 4,
+    "height": 1,
+    "icon": "",
+    "iconPosition": "left",
+    "payload": "install",
+    "payloadType": "str",
+    "topic": "ota/local",
+    "topicType": "str",
+    "enableClick": true,
+    "enablePointerdown": false,
+    "enablePointerup": false,
+    "x": 175,
+    "y": 600,
+    "wires": [
+      [
+        "ota-intent-out"
+      ]
+    ]
+  },
+  {
+    "id": "ota-intent-out",
+    "type": "link out",
+    "z": "local-ui",
+    "name": "OTA actions",
+    "mode": "link",
+    "links": [
+      "ota-intent-in"
+    ],
+    "x": 360,
+    "y": 560,
+    "wires": []
+  },
+  {
+    "id": "ota-display-in",
+    "type": "link in",
+    "z": "local-ui",
+    "name": "OTA status",
+    "links": [
+      "ota-display-out"
+    ],
+    "x": 165,
+    "y": 655,
+    "wires": [
+      [
+        "ota-ui-status"
+      ]
+    ]
+  },
+  {
+    "id": "ota-ui-status",
+    "type": "ui-text",
+    "z": "local-ui",
+    "group": "ota-group",
+    "order": 4,
+    "width": 12,
+    "height": 1,
+    "name": "OTA status",
+    "label": "Trạng thái OTA",
+    "format": "{{msg.payload}}",
+    "layout": "col-center",
+    "x": 360,
+    "y": 655,
+    "wires": []
+  },
+  {
+    "id": "overview-device-count",
+    "type": "ui-text",
+    "z": "local-ui",
+    "group": "overview-group",
+    "order": 1,
+    "width": 12,
+    "height": 1,
+    "name": "Online device count",
+    "label": "Thiết bị đang online",
+    "format": "{{msg.payload}}",
+    "layout": "col-center",
+    "x": 380,
+    "y": 80,
+    "wires": []
+  },
+  {
+    "id": "overview-system-status",
+    "type": "ui-text",
+    "z": "local-ui",
+    "group": "overview-group",
+    "order": 2,
+    "width": 12,
+    "height": 1,
+    "name": "Gateway and cloud",
+    "label": "Trạng thái kết nối",
+    "format": "{{msg.payload}}",
+    "layout": "col-center",
+    "x": 380,
+    "y": 120,
+    "wires": []
+  },
+  {
+    "id": "system-gateway-status",
+    "type": "ui-text",
+    "z": "local-ui",
+    "group": "system-group",
+    "order": 1,
+    "width": 12,
+    "height": 1,
+    "name": "MQTT LAN status",
+    "label": "MQTT LAN",
+    "format": "{{msg.payload}}",
+    "layout": "col-center",
+    "x": 380,
+    "y": 160,
+    "wires": []
+  },
+  {
+    "id": "system-cloud-status",
+    "type": "ui-text",
+    "z": "local-ui",
+    "group": "system-group",
+    "order": 2,
+    "width": 12,
+    "height": 1,
+    "name": "ThingsBoard status",
+    "label": "ThingsBoard Cloud",
+    "format": "{{msg.payload}}",
+    "layout": "col-center",
+    "x": 380,
+    "y": 200,
+    "wires": []
+  },
+  {
+    "id": "schedule-form",
+    "type": "ui-form",
+    "z": "local-ui",
+    "name": "Daily schedule",
+    "group": "schedule-group",
+    "label": "Lịch hằng ngày (Asia/Ho_Chi_Minh)",
+    "order": 1,
+    "width": 12,
+    "height": 2,
+    "options": [
+      {
+        "label": "Bật lúc",
+        "key": "onTime",
+        "type": "time",
+        "required": false
+      },
+      {
+        "label": "Tắt lúc",
+        "key": "offTime",
+        "type": "time",
+        "required": false
+      }
+    ],
+    "formValue": {
+      "onTime": "",
+      "offTime": ""
+    },
+    "submit": "Lưu lịch",
+    "cancel": "",
+    "topic": "schedule/save",
+    "topicType": "str",
+    "splitLayout": false,
+    "className": "",
+    "x": 410,
+    "y": 720,
+    "wires": [
+      [
+        "schedule-controller"
+      ]
+    ]
+  },
+  {
+    "id": "schedule-status",
+    "type": "ui-text",
+    "z": "local-ui",
+    "group": "schedule-group",
+    "order": 2,
+    "width": 12,
+    "height": 1,
+    "name": "Schedule status",
+    "label": "Trạng thái lịch",
+    "format": "{{msg.payload}}",
+    "layout": "col-center",
+    "x": 680,
+    "y": 760,
+    "wires": []
+  },
+  {
+    "id": "schedule-controller",
+    "type": "function",
+    "z": "local-ui",
+    "name": "Daily SW01 schedule",
+    "func": "const scheduler = global.get('scheduleControl');\nconst key = 'dailySchedule';\nfunction emptyState() {\n    return { schedule: { onTime: '', offTime: '' }, lastFired: {} };\n}\nfunction loadState() {\n    const stored = context.get(key, 'file');\n    const checked = scheduler.validateSchedule(stored?.schedule);\n    if (!checked.ok) return emptyState();\n    return {\n        schedule: checked.schedule,\n        lastFired: stored.lastFired && typeof stored.lastFired === 'object' ? stored.lastFired : {},\n    };\n}\nfunction summary(schedule) {\n    const parts = [];\n    if (schedule.onTime) parts.push('Bật ' + schedule.onTime);\n    if (schedule.offTime) parts.push('Tắt ' + schedule.offTime);\n    return parts.length ? 'Đã lưu lịch hằng ngày: ' + parts.join(' · ') + ' (Asia/Ho_Chi_Minh).' : 'Đã lưu: lịch bật/tắt đang tắt.';\n}\nif (msg.topic === 'schedule/save') {\n    const checked = scheduler.validateSchedule(msg.payload);\n    if (!checked.ok) return [null, { payload: checked.error }, null];\n    const state = loadState();\n    state.schedule = checked.schedule;\n    context.set(key, state, 'file');\n    return [null, { payload: summary(state.schedule) }, { payload: state.schedule }];\n}\nif (msg.topic !== 'schedule/tick') return null;\nconst state = loadState();\nconst firstTick = !context.get('scheduleReady');\nif (firstTick) {\n    context.set('scheduleReady', true);\n    context.set(key, state, 'file');\n}\nconst due = scheduler.dueCommand(state.schedule, state.lastFired, Date.now());\nif (!due) return [null, firstTick ? { payload: summary(state.schedule) } : null, firstTick ? { payload: state.schedule } : null];\nstate.lastFired[due.action] = due.date;\ncontext.set(key, state, 'file');\nreturn [\n    { topic: 'control/schedule', payload: due.value },\n    { payload: 'Đến lịch ' + (due.action === 'on' ? 'bật' : 'tắt') + ' lúc ' + due.time + '.' },\n    firstTick ? { payload: state.schedule } : null,\n];",
+    "outputs": 3,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 400,
+    "y": 760,
+    "wires": [
+      [
+        "control-intent-out"
+      ],
+      [
+        "schedule-status"
+      ],
+      [
+        "schedule-form"
+      ]
+    ]
+  },
+  {
+    "id": "schedule-tick",
+    "type": "inject",
+    "z": "local-ui",
+    "name": "Check daily schedule",
+    "props": [
+      {
+        "p": "topic",
+        "vt": "str"
+      }
+    ],
+    "repeat": "10",
+    "crontab": "",
+    "once": true,
+    "onceDelay": 1,
+    "topic": "schedule/tick",
+    "payload": "",
+    "payloadType": "date",
+    "x": 145,
+    "y": 760,
+    "wires": [
+      [
+        "schedule-controller"
+      ]
+    ]
+  },
+  {
+    "id": "scene-off-all",
+    "type": "ui-button",
+    "z": "local-ui",
+    "group": "scene-group",
+    "name": "Turn off all",
+    "label": "Tắt tất cả",
+    "order": 1,
+    "width": 12,
+    "height": 1,
+    "icon": "",
+    "iconPosition": "left",
+    "payload": "off_all",
+    "payloadType": "str",
+    "topic": "scene/run",
+    "topicType": "str",
+    "enableClick": true,
+    "enablePointerdown": false,
+    "enablePointerup": false,
+    "x": 150,
+    "y": 840,
+    "wires": [
+      [
+        "scene-run-out"
+      ]
+    ]
+  },
+  {
+    "id": "scene-status",
+    "type": "ui-text",
+    "z": "local-ui",
+    "group": "scene-group",
+    "order": 2,
+    "width": 12,
+    "height": 2,
+    "name": "Scene result",
+    "label": "Kết quả cảnh",
+    "format": "{{msg.payload}}",
+    "layout": "col-center",
+    "x": 500,
+    "y": 880,
+    "wires": []
+  },
+  {
+    "id": "scene-run-out",
+    "type": "link out",
+    "z": "local-ui",
+    "name": "Run scene",
+    "mode": "link",
+    "links": [
+      "scene-run-in"
+    ],
+    "x": 370,
+    "y": 840,
+    "wires": []
+  },
+  {
+    "id": "scene-result-in",
+    "type": "link in",
+    "z": "local-ui",
+    "name": "Scene result",
+    "links": [
+      "scene-result-out"
+    ],
+    "x": 125,
+    "y": 900,
+    "wires": [
+      [
+        "scene-status"
+      ]
+    ]
+  },
+  {
+    "id": "command-event-in",
+    "type": "link in",
+    "z": "local-ui",
+    "name": "Command event log",
+    "links": [
+      "command-event-out"
+    ],
+    "x": 135,
+    "y": 260,
+    "wires": [
+      [
+        "command-event-display"
+      ]
+    ]
+  },
+  {
+    "id": "command-event-display",
+    "type": "ui-text",
+    "z": "local-ui",
+    "group": "system-group",
+    "order": 3,
+    "width": 12,
+    "height": 4,
+    "name": "Recent command events",
+    "label": "Lệnh gần đây (tối đa 10)",
+    "format": "{{msg.payload}}",
+    "layout": "col-center",
+    "x": 390,
+    "y": 260,
+    "wires": []
+  },
+  {
+    "id": "r0-iot-template",
+    "type": "ui-template",
+    "z": "local-ui",
+    "group": "r0-iot-group",
+    "name": "Hierarchical mock topology",
+    "order": 1,
+    "width": "12",
+    "height": "0",
+    "head": "",
+    "format": "<template>\n  <div class=\"r0-iot-hierarchy\">\n    <v-alert type=\"warning\" variant=\"tonal\" density=\"compact\">MOCK FIXTURE — không kết nối MQTT, ESP32 hay ThingsBoard. Các nút bên dưới chỉ đổi trạng thái mô phỏng.</v-alert>\n    <p><b>Home (MOCK)</b> · {{ msg.payload?.totals?.nodes ?? 0 }} node · {{ msg.payload?.totals?.direct ?? 0 }} direct + {{ msg.payload?.totals?.child ?? 0 }} child · {{ msg.payload?.totals?.mqttClients ?? 0 }} MQTT clients · {{ msg.payload?.totals?.switches ?? 0 }} switch channels · {{ msg.payload?.totals?.sensors ?? 0 }} sensor channels</p>\n    <p v-if=\"msg.payload?.lastResult\">Kết quả mô phỏng: {{ msg.payload.lastResult }}</p>\n    <section v-for=\"room in (msg.payload?.rooms || [])\" :key=\"room.id\" class=\"r0-iot-room\">\n      <h3>Room / Zone: {{ room.name }}</h3>\n      <article v-for=\"node in room.nodes\" :key=\"node.id\" class=\"r0-iot-node\">\n        <h4>{{ node.name }} <small>({{ node.id }})</small></h4>\n        <p>Node: {{ node.status }} · {{ node.connectionType }}<span v-if=\"node.parentId\"> via {{ node.parentId }}</span> · FW {{ node.firmwareVersion }} · capability rev {{ node.capabilityRevision }}</p>\n        <div v-for=\"channel in node.channels\" :key=\"channel.id\" class=\"r0-iot-channel\">\n          <span><b>{{ channel.kind }} / {{ channel.id }}</b> · {{ channel.name || channel.type }}</span>\n          <span>Slot: {{ channel.presenceStatus }} · detected: {{ channel.detectedKind || '—' }}</span>\n          <span v-if=\"channel.kind === 'sensor'\">{{ channel.value === null ? 'N/A' : channel.value }} · {{ channel.quality }}</span>\n          <span v-else>State: {{ channel.presenceStatus === 'connected' ? (channel.state ? 'ON' : 'OFF') : 'unknown' }}</span>\n          <template v-if=\"channel.kind === 'switch'\">\n            <v-btn size=\"small\" color=\"primary\" :disabled=\"node.status !== 'online' || channel.presenceStatus !== 'connected'\" @click=\"send({topic:'r0-iot-command',payload:{deviceId:node.id,channelId:channel.id,value:true}})\">Bật (MOCK)</v-btn>\n            <v-btn size=\"small\" variant=\"outlined\" :disabled=\"node.status !== 'online' || channel.presenceStatus !== 'connected'\" @click=\"send({topic:'r0-iot-command',payload:{deviceId:node.id,channelId:channel.id,value:false}})\">Tắt (MOCK)</v-btn>\n          </template>\n        </div>\n      </article>\n    </section>\n  </div>\n</template>\n<style>\n.r0-iot-hierarchy .r0-iot-room { margin: 16px 0; padding: 12px; border: 1px solid #d9e2ea; border-radius: 8px; }\n.r0-iot-hierarchy .r0-iot-node { margin: 12px 0; padding: 10px; background: #f5f8fa; border-radius: 6px; }\n.r0-iot-hierarchy .r0-iot-channel { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 0; border-top: 1px solid #e1e6ea; }\n</style>",
+    "storeOutMessages": true,
+    "resendOnRefresh": true,
+    "templateScope": "local",
+    "className": "r0-iot-hierarchy",
+    "x": 600,
+    "y": 680,
+    "wires": [
+      [
+        "r0-iot-mock-router"
+      ]
+    ]
+  },
+  {
+    "id": "r0-iot-mock-router",
+    "type": "function",
+    "z": "local-ui",
+    "name": "R0-IOT mock registry and router",
+    "func": "const mock = context.get('mock');\nif (!mock || msg.topic !== 'r0-iot-command') return null;\nconst request = msg.payload;\nif (!request || typeof request.deviceId !== 'string' || typeof request.channelId !== 'string' || typeof request.value !== 'boolean') return null;\nconst counter = (context.get('requestCounter') || 0) + 1;\ncontext.set('requestCounter', counter);\nconst requestId = 'mock-' + Date.now() + '-' + counter;\nconst payload = { schema_version: '1.1', request_id: requestId, action: 'set_switch', channel_id: request.channelId, value: request.value, source: 'local_dashboard' };\nconst routed = mock.command(request.deviceId, payload);\nlet result = routed.ok ? 'request routed' : routed.error;\nif (routed.ok) {\n    const sourceId = routed.dispatch.parentId || request.deviceId;\n    const ack = mock.acknowledge(request.deviceId, sourceId, { schema_version: '1.1', request_id: requestId, channel_id: request.channelId, success: true, switch_state: request.value });\n    result = ack.ok ? request.deviceId + '/' + request.channelId + ' ACK simulated' : ack.error;\n}\nconst snapshot = mock.snapshot();\nsnapshot.lastResult = result;\nmsg.topic = 'r0-iot-snapshot';\nmsg.payload = snapshot;\nreturn msg;",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "const create = global.get('createR0IotMock');\nif (typeof create !== 'function') throw new Error('R0-IOT mock module missing');\ncontext.set('mock', create());\nnode.send({topic:'r0-iot-snapshot',payload:context.get('mock').snapshot()});",
+    "finalize": "context.set('mock', null);",
+    "libs": [],
+    "x": 360,
+    "y": 680,
+    "wires": [
+      [
+        "r0-iot-template"
+      ]
+    ]
+  },
+  {
+    "id": "control-display-route",
+    "type": "function",
+    "z": "local-ui",
+    "name": "Select switch status",
+    "func": "const kinds = { empty: 'Chưa cắm', invalid: 'Module không hợp lệ', dht11: 'Không phải công tắc (DHT11)', light: 'Không phải công tắc (quang trở)' };\nif (msg.topic === 'outdoor/ui/start') {\n const wait = { payload: 'Chờ nhận diện module' };\n return [null, { ...wait }, { ...wait }, { enabled: false }, { enabled: false }];\n}\nif (!['SW01', 'SW02'].includes(msg.topic)) return null;\nconst enabled = msg.moduleKind === 'switch' && msg.control?.online === true && typeof msg.control?.switch_state === 'boolean';\nconst display = { ...msg, payload: kinds[msg.moduleKind] ?? (msg.moduleKind === 'switch' ? msg.payload : 'Chờ nhận diện module') };\nconst availability = { enabled };\nreturn msg.topic === 'SW01' ? [null, display, null, availability, null] : [null, null, display, null, availability];",
+    "outputs": 5,
+    "x": 285,
+    "y": 230,
+    "wires": [
+      [
+        "control-display"
+      ],
+      [
+        "control-display-SW02"
+      ],
+      [
+        "control-display-SW03"
+      ],
+      [
+        "switch-on-SW02",
+        "switch-off-SW02"
+      ],
+      [
+        "switch-on-SW03",
+        "switch-off-SW03"
+      ]
+    ]
+  },
+  {
+    "id": "control-display-SW02",
+    "type": "ui-text",
+    "z": "local-ui",
+    "group": "outdoor-switch-group",
+    "order": 1,
+    "width": 12,
+    "height": 1,
+    "name": "Ngoài trời / J3 · SW01",
+    "label": "SW01 · J3",
+    "format": "{{msg.payload}}",
+    "layout": "col-center",
+    "x": 510,
+    "y": 260,
+    "wires": []
+  },
+  {
+    "id": "switch-on-SW02",
+    "type": "ui-button",
+    "z": "local-ui",
+    "group": "outdoor-switch-group",
+    "name": "Bật SW01 · J3",
+    "label": "Bật SW01 · J3",
+    "order": 2,
+    "width": 6,
+    "height": 1,
+    "icon": "",
+    "iconPosition": "left",
+    "enableClick": true,
+    "enablePointerdown": false,
+    "enablePointerup": false,
+    "emulatedClick": false,
+    "payload": "true",
+    "payloadType": "bool",
+    "topic": "control/local/SW01",
+    "topicType": "str",
+    "x": 155,
+    "y": 410,
+    "wires": [
+      [
+        "control-intent-out"
+      ]
+    ]
+  },
+  {
+    "id": "switch-off-SW02",
+    "type": "ui-button",
+    "z": "local-ui",
+    "group": "outdoor-switch-group",
+    "name": "Tắt SW01 · J3",
+    "label": "Tắt SW01 · J3",
+    "order": 3,
+    "width": 6,
+    "height": 1,
+    "icon": "",
+    "iconPosition": "left",
+    "enableClick": true,
+    "enablePointerdown": false,
+    "enablePointerup": false,
+    "emulatedClick": false,
+    "payload": "false",
+    "payloadType": "bool",
+    "topic": "control/local/SW01",
+    "topicType": "str",
+    "x": 155,
+    "y": 460,
+    "wires": [
+      [
+        "control-intent-out"
+      ]
+    ]
+  },
+  {
+    "id": "thingsboard-telemetry-in",
+    "type": "link in",
+    "z": "thingsboard-adapter",
+    "name": "Validated telemetry",
+    "links": [
+      "local-telemetry-out"
+    ],
+    "x": 125,
+    "y": 100,
+    "wires": [
+      [
+        "thingsboard-publish"
+      ]
+    ]
+  },
+  {
+    "id": "thingsboard-publish",
+    "type": "function",
+    "z": "thingsboard-adapter",
+    "name": "Route devices and sync with ThingsBoard",
+    "initialize": "global.get('deviceRegistry').set('SW02', 'smart_switch');\nlet adapter;\nconst controls = new Map();\ncontext.set('moduleKind_SW01', 'unknown');\ncontext.set('moduleKind_SW02', 'unknown');\nconst commandEvents = [];\nconst activeCommand = new Map();\nconst recordCommandEvent = entry => {\n    if (![entry?.device_id, entry?.source, entry?.request_id, entry?.event, entry?.result].every(value => typeof value === 'string' && value.length)) return;\n    commandEvents.unshift({ timestamp: new Date().toISOString(), ...entry });\n    if (commandEvents.length > 50) commandEvents.length = 50;\n    const payload = commandEvents.slice(0, 10).map(item => `${item.timestamp} · ${item.device_id} · ${item.source} · ${item.request_id} · ${item.event}: ${item.result}`).join('\\n');\n    node.send([null, null, null, null, null, null, null, { payload }]);\n};\nnode.send([null, null, null, null, null, null, null, { payload: 'Chưa có lệnh trong phiên này.' }]);\nfor (const deviceId of global.get('deviceRegistry').keys()) {\n    const control = global.get('createSwitchControl')({\n        deviceId,\n        publish: msg => {\n            try {\n                const command = JSON.parse(msg.payload);\n                const invocation = activeCommand.get(deviceId);\n                if (invocation) invocation.requestId = command.request_id;\n                recordCommandEvent({ device_id: deviceId, source: command.source, request_id: command.request_id, event: 'request', result: 'requested' });\n            } catch {}\n            node.send([msg, null]);\n        },\n        display: data => {\n            \n            const labels = { pending: 'Đang chờ ESP', confirmed: 'Đã xác nhận', timeout: 'Hết thời gian chờ', offline: 'ESP mất kết nối', rejected: 'ESP từ chối' };\n            const state = data.switch_state === undefined ? 'Chưa rõ' : data.switch_state ? 'Bật' : 'Tắt';\n            node.send([null, { topic: deviceId, payload: state + ' · ' + labels[data.status], control: data, moduleKind: context.get('moduleKind_' + deviceId) }]);\n        },\n        report: value => adapter?.report(value, deviceId),\n        log: text => node.log(text)\n    });\n    const command = control.command.bind(control);\n    control.command = (value, source, reply = () => {}) => {\n        const invocation = { requestId: undefined };\n        activeCommand.set(deviceId, invocation);\n        const onReply = result => {\n            let requestId = invocation.requestId;\n            if (!requestId) {\n                requestId = `local-${Date.now()}-${Math.random().toString(16).slice(2, 10)}`;\n                recordCommandEvent({ device_id: deviceId, source: source || 'unknown', request_id: requestId, event: 'request', result: 'requested' });\n            }\n            recordCommandEvent({ device_id: deviceId, source: source || 'unknown', request_id: requestId, event: 'result', result: result?.success === true ? 'success' : result?.error || 'failed' });\n            reply({ ...result, request_id: requestId });\n        };\n        try {\n            return command(value, source, onReply);\n        } finally {\n            if (activeCommand.get(deviceId) === invocation) activeCommand.delete(deviceId);\n        }\n    };\n    controls.set(deviceId, control);\n}\ncontext.set('cloudState', 'starting');\ntry {\n    adapter = global.get('startThingsBoard')(status => {\n        context.set('cloudState', status);\n        node.status({fill: status === 'online' ? 'green' : 'yellow', shape: 'dot', text: status});\n        if (status === 'online') node.log('ThingsBoard MQTT connected');\n        context.get('refreshDevices')?.();\n    }, (id, ...args) => controls.get(id).command(...args));\n} catch (error) {\n    context.set('cloudState', 'adapter unavailable');\n    node.warn('ThingsBoard adapter unavailable: ' + (error.code || error.name));\n}\n\ncontext.set('controls', controls);\nflow.set('switchControls', controls);\ncontext.set('adapter', adapter);\nconst devices = new Map([...controls.keys()].map(id => [id, { status: 'unknown' }]));\ncontext.set('devices', devices);\ncontext.set('brokerUp', false);\nconst refresh = () => {\n    const now = Date.now();\n    for (const [id, device] of devices) {\n        if (device.status === 'online' && now - device.lastSeen >= 45000) {\n            device.status = 'stale';\n            controls.get(id).disconnected();\n            adapter?.presence(id, false);\n        }\n        const seen = device.lastSeen ? new Date(device.lastSeen).toLocaleString('vi-VN') : '—';\n        node.send([null, null, {\n            topic: id,\n            payload: `${device.status} · Nhận lần cuối ${seen} · FW ${device.version ?? '—'} · Uptime ${device.uptime ?? '—'} s · RSSI ${device.rssi ?? '—'} dBm`\n        }]);\n    }\n    const onlineCount = [...devices.values()].filter(device => device.status === 'online').length;\n    const cloudState = context.get('cloudState');\n    const cloudLabel = cloudState === 'online' ? 'Đã kết nối' : cloudState === 'offline' ? 'Mất kết nối' : cloudState === 'token missing' ? 'Chưa cấu hình' : cloudState === 'starting' ? 'Đang khởi động' : 'Cần kiểm tra';\n    const brokerLabel = context.get('brokerUp') ? 'Đã kết nối' : 'Chưa kết nối';\n    node.send([null, null, { topic: 'broker', payload: brokerLabel },\n        { payload: `${onlineCount}/${devices.size} thiết bị online` },\n        { payload: `MQTT LAN: ${brokerLabel} · ThingsBoard: ${cloudLabel}` },\n        { payload: brokerLabel },\n        { payload: cloudLabel }]);\n};\ncontext.set('refreshDevices', refresh);\ncontext.set('deviceTimer', setInterval(refresh, 5000));\nrefresh();",
+    "func": "const controls = context.get('controls');\nconst devices = context.get('devices');\nconst adapter = context.get('adapter');\nconst refresh = context.get('refreshDevices');\nif (msg.status?.source?.id === 'control-status-in') {\n    const connected = msg.status.fill === 'green';\n    context.set('brokerUp', connected);\n    if (!connected) {\n        for (const [id, device] of devices) {\n            device.status = 'unknown';\n            controls.get(id).disconnected();\n            adapter?.presence(id, false);\n        }\n    }\n    refresh();\n    return null;\n}\nconst localTarget = /^control\\/local\\/(SW01|SW02)$/.exec(msg.topic);\nif (localTarget || msg.topic === 'control/local' || msg.topic === 'control/schedule') {\n    const source = msg.topic === 'control/schedule' ? 'daily_schedule' : 'local_dashboard';\n    const id = localTarget?.[1] ?? 'SW01';\n    if ((id === 'SW01' || id === 'SW02') && context.get('moduleKind_' + id) !== 'switch') return null;\n    controls.get(id).command(msg.payload, source);\n    return null;\n}\nconst topic = /^home\\/([^/]+)\\/(telemetry|info|status|state|ack)$/.exec(msg.topic);\nif (!topic || !devices.has(topic[1])) return null;\nconst [, id, kind] = topic;\nconst device = devices.get(id);\nconst control = controls.get(id);\nlet data = msg.payload;\nif (kind !== 'telemetry') {\n    if (typeof data !== 'string' || data.length > 512) return null;\n    try { data = JSON.parse(data); } catch { return null; }\n}\nif (!data || typeof data !== 'object') return null;\nif (kind === 'info' || kind === 'status') {\n    if (typeof data.firmware_version === 'string' && /^[\\w.+-]{1,40}$/.test(data.firmware_version)) {\n        device.version = data.firmware_version;\n    }\n}\nif (kind === 'status' && (id === 'SW01' || id === 'SW02')) {\n    context.set('moduleKind_' + id, data.module_kind ?? 'unknown');\n}\nif (kind === 'status' && data.online === false) {\n    device.status = 'offline';\n    control.receive(msg);\n    adapter?.presence(id, false);\n} else if ((kind === 'telemetry' && msg.deviceId === id) ||\n           (kind === 'status' && data.online === true && !msg.retain)) {\n    context.set('brokerUp', true);\n    device.lastSeen = Date.now();\n    if (Number.isInteger(data.rssi)) device.rssi = data.rssi;\n    if (Number.isSafeInteger(data.uptime_s) && data.uptime_s >= 0) device.uptime = data.uptime_s;\n    if (device.status !== 'online') {\n        device.status = 'online';\n        control.receive({ topic: `home/${id}/status`, payload: '{\"online\":true}' });\n    }\n    adapter?.presence(id, true);\n    if (kind === 'telemetry') adapter?.send(msg);\n} else if (kind === 'state' || kind === 'ack') {\n    control.receive(msg);\n    return null;\n}\nrefresh();\nreturn null;",
+    "finalize": "flow.set('switchControls', null);\nclearInterval(context.get('deviceTimer'));\nfor (const control of context.get('controls')?.values() ?? []) control.close();\ncontext.get('adapter')?.close();",
+    "outputs": 8,
+    "x": 445,
+    "y": 100,
+    "wires": [
+      [
+        "command-out"
+      ],
+      [
+        "control-display-out"
+      ],
+      [
+        "device-display-out"
+      ],
+      [
+        "overview-device-count"
+      ],
+      [
+        "overview-system-status"
+      ],
+      [
+        "system-gateway-status"
+      ],
+      [
+        "system-cloud-status"
+      ],
+      [
+        "command-event-out"
+      ]
+    ]
+  },
+  {
+    "id": "control-status-in",
+    "type": "mqtt in",
+    "z": "thingsboard-adapter",
+    "name": "Device status",
+    "topic": "home/+/status",
+    "qos": "1",
+    "datatype": "utf8",
+    "broker": "lan-broker",
+    "inputs": 0,
+    "x": 135,
+    "y": 160,
+    "wires": [
+      [
+        "thingsboard-publish"
+      ]
+    ]
+  },
+  {
+    "id": "control-state-in",
+    "type": "mqtt in",
+    "z": "thingsboard-adapter",
+    "name": "Device state",
+    "topic": "home/+/state",
+    "qos": "1",
+    "datatype": "utf8",
+    "broker": "lan-broker",
+    "inputs": 0,
+    "x": 135,
+    "y": 220,
+    "wires": [
+      [
+        "thingsboard-publish"
+      ]
+    ]
+  },
+  {
+    "id": "control-ack-in",
+    "type": "mqtt in",
+    "z": "thingsboard-adapter",
+    "name": "Device ack",
+    "topic": "home/+/ack",
+    "qos": "1",
+    "datatype": "utf8",
+    "broker": "lan-broker",
+    "inputs": 0,
+    "x": 135,
+    "y": 280,
+    "wires": [
+      [
+        "thingsboard-publish"
+      ]
+    ]
+  },
+  {
+    "id": "broker-control-status",
+    "type": "status",
+    "z": "thingsboard-adapter",
+    "name": "LAN MQTT link",
+    "scope": [
+      "control-status-in"
+    ],
+    "x": 135,
+    "y": 340,
+    "wires": [
+      [
+        "thingsboard-publish"
+      ]
+    ]
+  },
+  {
+    "id": "command-out",
+    "type": "mqtt out",
+    "z": "thingsboard-adapter",
+    "name": "Send device command",
+    "topic": "",
+    "qos": "1",
+    "retain": "false",
+    "broker": "lan-broker",
+    "x": 730,
+    "y": 80,
+    "wires": []
+  },
+  {
+    "id": "control-display-out",
+    "type": "link out",
+    "z": "thingsboard-adapter",
+    "name": "Confirmed state and command status",
+    "mode": "link",
+    "links": [
+      "control-display-in"
+    ],
+    "x": 635,
+    "y": 150,
+    "wires": []
+  },
+  {
+    "id": "control-intent-in",
+    "type": "link in",
+    "z": "thingsboard-adapter",
+    "name": "Local ON/OFF action",
+    "links": [
+      "control-intent-out"
+    ],
+    "x": 105,
+    "y": 400,
+    "wires": [
+      [
+        "thingsboard-publish"
+      ]
+    ]
+  },
+  {
+    "id": "control-info-in",
+    "type": "mqtt in",
+    "z": "thingsboard-adapter",
+    "name": "Device info",
+    "topic": "home/+/info",
+    "qos": "1",
+    "datatype": "utf8",
+    "broker": "lan-broker",
+    "inputs": 0,
+    "x": 135,
+    "y": 460,
+    "wires": [
+      [
+        "thingsboard-publish"
+      ]
+    ]
+  },
+  {
+    "id": "device-display-out",
+    "type": "link out",
+    "z": "thingsboard-adapter",
+    "name": "Device presence",
+    "mode": "link",
+    "links": [
+      "device-display-in"
+    ],
+    "x": 635,
+    "y": 180,
+    "wires": []
+  },
+  {
+    "id": "scene-run-in",
+    "type": "link in",
+    "z": "thingsboard-adapter",
+    "name": "Run local scene",
+    "links": [
+      "scene-run-out"
+    ],
+    "x": 125,
+    "y": 620,
+    "wires": [
+      [
+        "scene-controller"
+      ]
+    ]
+  },
+  {
+    "id": "scene-controller",
+    "type": "function",
+    "z": "thingsboard-adapter",
+    "name": "Sequential local scene",
+    "func": "if (msg.topic !== 'scene/run' || msg.payload !== 'off_all') return null;\nconst controls = flow.get('switchControls');\nif (!controls || typeof controls.get !== 'function') {\n    node.send([null, { payload: 'Tắt tất cả: bộ điều khiển chưa sẵn sàng.' }]);\n    return null;\n}\nif (context.get('sceneRunning')) {\n    node.send([null, { payload: 'Scene đang chạy; yêu cầu mới bị từ chối.' }]);\n    return null;\n}\nconst deviceIds = [...global.get('deviceRegistry').keys()].sort();\nif (!deviceIds.length) {\n    node.send([null, { payload: 'Tắt tất cả: không có thiết bị đã đăng ký.' }]);\n    return null;\n}\ncontext.set('sceneRunning', true);\nconst errorLabels = { offline: 'offline', busy: 'đang bận', timeout: 'hết thời gian chờ', rejected: 'bị từ chối', invalid_command: 'lệnh không hợp lệ', unavailable: 'không khả dụng' };\nconst report = payload => node.send([null, { payload }]);\n(async () => {\n    const results = [];\n    report(`Đang chạy Tắt tất cả lần lượt: ${deviceIds.join(' → ')}.`);\n    try {\n        for (const deviceId of deviceIds) {\n            report(`Tắt tất cả — ${deviceId}: đang chờ phản hồi.`);\n            let result;\n            try {\n                const control = controls.get(deviceId);\n                result = control\n                    ? await new Promise(resolve => control.command(false, 'local_scene', resolve))\n                    : { success: false, error: 'unavailable' };\n            } catch {\n                result = { success: false, error: 'command_error' };\n            }\n            const success = result?.success === true;\n            const error = success ? undefined : errorLabels[result?.error] ?? 'lỗi lệnh';\n            results.push({ deviceId, success, ...(error ? { error } : {}) });\n            report(success\n                ? `Tắt tất cả — ${deviceId}: thành công.`\n                : `Tắt tất cả — ${deviceId}: thất bại (${error}).`);\n        }\n        report(`Tắt tất cả — ${results.map(item => `${item.deviceId}: ${item.success ? 'thành công' : `thất bại (${item.error})`}`).join('; ')}.`);\n    } finally {\n        context.set('sceneRunning', false);\n    }\n})().catch(() => {\n    context.set('sceneRunning', false);\n    report('Tắt tất cả: scene gặp lỗi nội bộ.');\n});\nreturn null;",
+    "outputs": 2,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 380,
+    "y": 640,
+    "wires": [
+      [],
+      [
+        "scene-result-out"
+      ]
+    ]
+  },
+  {
+    "id": "scene-result-out",
+    "type": "link out",
+    "z": "thingsboard-adapter",
+    "name": "Scene result",
+    "mode": "link",
+    "links": [
+      "scene-result-in"
+    ],
+    "x": 650,
+    "y": 680,
+    "wires": []
+  },
+  {
+    "id": "command-event-out",
+    "type": "link out",
+    "z": "thingsboard-adapter",
+    "name": "Command event log",
+    "mode": "link",
+    "links": [
+      "command-event-in"
+    ],
+    "x": 650,
+    "y": 720,
+    "wires": []
+  },
+  {
+    "id": "ota-controller",
+    "type": "function",
+    "z": "ota-tab",
+    "name": "SW01 OTA controller",
+    "func": "const ota = context.get('ota');\nif (msg.topic === 'ota/local') ota.intent(msg.payload);\nelse ota.receive(msg);\nreturn null;",
+    "outputs": 2,
+    "initialize": "context.set('ota', global.get('createOtaControl')({\n    publish: msg => node.send([msg, null]),\n    display: payload => node.send([null, { payload }])\n}));",
+    "finalize": "context.get('ota')?.close();",
+    "x": 380,
+    "y": 160,
+    "wires": [
+      [
+        "ota-command-out"
+      ],
+      [
+        "ota-display-out"
+      ]
+    ]
+  },
+  {
+    "id": "ota-command-out",
+    "type": "mqtt out",
+    "z": "ota-tab",
+    "name": "SW01 OTA command",
+    "topic": "home/SW01/ota/cmd",
+    "qos": "1",
+    "retain": "false",
+    "broker": "lan-broker",
+    "x": 640,
+    "y": 140,
+    "wires": []
+  },
+  {
+    "id": "ota-result-in",
+    "type": "mqtt in",
+    "z": "ota-tab",
+    "name": "home/SW01/ota/status",
+    "topic": "home/SW01/ota/status",
+    "qos": "1",
+    "datatype": "utf8",
+    "broker": "lan-broker",
+    "inputs": 0,
+    "x": 145,
+    "y": 100,
+    "wires": [
+      [
+        "ota-controller"
+      ]
+    ]
+  },
+  {
+    "id": "ota-boot-in",
+    "type": "mqtt in",
+    "z": "ota-tab",
+    "name": "home/SW01/status",
+    "topic": "home/SW01/status",
+    "qos": "1",
+    "datatype": "utf8",
+    "broker": "lan-broker",
+    "inputs": 0,
+    "x": 145,
+    "y": 160,
+    "wires": [
+      [
+        "ota-controller"
+      ]
+    ]
+  },
+  {
+    "id": "ota-telemetry-in",
+    "type": "link in",
+    "z": "ota-tab",
+    "name": "Validated telemetry",
+    "links": [
+      "local-telemetry-out"
+    ],
+    "x": 155,
+    "y": 220,
+    "wires": [
+      [
+        "ota-controller"
+      ]
+    ]
+  },
+  {
+    "id": "ota-intent-in",
+    "type": "link in",
+    "z": "ota-tab",
+    "name": "Dashboard OTA actions",
+    "links": [
+      "ota-intent-out"
+    ],
+    "x": 155,
+    "y": 280,
+    "wires": [
+      [
+        "ota-controller"
+      ]
+    ]
+  },
+  {
+    "id": "ota-display-out",
+    "type": "link out",
+    "z": "ota-tab",
+    "name": "OTA status",
+    "mode": "link",
+    "links": [
+      "ota-display-in"
+    ],
+    "x": 595,
+    "y": 200,
+    "wires": []
+  },
+  {
+    "id": "device-display-SW03",
+    "type": "ui-text",
+    "z": "local-ui",
+    "group": "device-group",
+    "order": 4,
+    "width": 12,
+    "height": 1,
+    "name": "Ngoài trời / J4 · SW02",
+    "label": "Ngoài trời / J4 · SW02",
+    "format": "{{msg.payload}}",
+    "layout": "col-center",
+    "x": 510,
+    "y": 480,
+    "wires": []
+  },
+  {
+    "id": "control-display-SW03",
+    "type": "ui-text",
+    "z": "local-ui",
+    "group": "outdoor-switch-group",
+    "name": "Ngoài trời / J4 · SW02",
+    "label": "SW02 · J4",
+    "order": 4,
+    "width": 12,
+    "height": 1,
+    "format": "{{msg.payload}}",
+    "layout": "col-center",
+    "x": 510,
+    "y": 260,
+    "wires": [],
+    "topic": ""
+  },
+  {
+    "id": "switch-on-SW03",
+    "type": "ui-button",
+    "z": "local-ui",
+    "group": "outdoor-switch-group",
+    "name": "Bật SW02 · J4",
+    "label": "Bật SW02 · J4",
+    "order": 5,
+    "width": 6,
+    "height": 1,
+    "icon": "",
+    "iconPosition": "left",
+    "enableClick": true,
+    "enablePointerdown": false,
+    "enablePointerup": false,
+    "emulatedClick": false,
+    "payload": "true",
+    "payloadType": "bool",
+    "topic": "control/local/SW02",
+    "topicType": "str",
+    "x": 155,
+    "y": 410,
+    "wires": [
+      [
+        "control-intent-out"
+      ]
+    ]
+  },
+  {
+    "id": "switch-off-SW03",
+    "type": "ui-button",
+    "z": "local-ui",
+    "group": "outdoor-switch-group",
+    "name": "Tắt SW02 · J4",
+    "label": "Tắt SW02 · J4",
+    "order": 6,
+    "width": 6,
+    "height": 1,
+    "icon": "",
+    "iconPosition": "left",
+    "enableClick": true,
+    "enablePointerdown": false,
+    "enablePointerup": false,
+    "emulatedClick": false,
+    "payload": "false",
+    "payloadType": "bool",
+    "topic": "control/local/SW02",
+    "topicType": "str",
+    "x": 155,
+    "y": 460,
+    "wires": [
+      [
+        "control-intent-out"
+      ]
+    ]
+  },
+  {
+    "id": "outdoor-switch-group",
+    "type": "ui-group",
+    "name": "Ngoài trời",
+    "page": "telemetry-page",
+    "width": "12",
+    "height": "1",
+    "order": 1,
+    "showTitle": true,
+    "visible": true,
+    "disabled": false
+  },
+  {
+    "id": "outdoor-ui-start",
+    "type": "inject",
+    "z": "local-ui",
+    "name": "Initialize outdoor controls",
+    "props": [
+      {
+        "p": "topic",
+        "vt": "str"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": true,
+    "onceDelay": "0.2",
+    "topic": "outdoor/ui/start",
+    "x": 150,
+    "y": 290,
+    "wires": [
+      [
+        "control-display-route"
+      ]
+    ]
+  },
+  {
+    "id": "dht11-chart-input",
+    "type": "function",
+    "z": "local-ui",
+    "name": "Only real DHT11 samples",
+    "func": "const p = msg.payload;\nif (p?.simulated !== false || p.sensor_kind !== 'dht11' ||\n    !['J3', 'J4'].includes(p.sensor_port) ||\n    !Number.isFinite(p.temperature) || !Number.isFinite(p.humidity)) return null;\nmsg.sensorLabel = msg.deviceId + ' / ' + p.sensor_port;\nreturn msg;",
+    "outputs": 1,
+    "x": 280,
+    "y": 135,
+    "wires": [
+      [
+        "telemetry-display-format",
+        "temperature-dht11-chart"
+      ]
+    ]
+  }
+]

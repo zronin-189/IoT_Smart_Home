@@ -1,10 +1,18 @@
 user esp
+topic read home/SW02/ota/frame
+topic write home/SW02/ota/ack
 topic write home/SW01/telemetry
 topic read home/SW01/cmd
 topic write home/SW01/state
 topic write home/SW01/status
 topic write home/SW01/ack
 topic write home/SW01/info
+topic write home/SW02/telemetry
+topic read home/SW02/cmd
+topic write home/SW02/state
+topic write home/SW02/status
+topic write home/SW02/ack
+topic write home/SW02/info
 topic read home/SW01/ota/cmd
 topic write home/SW01/ota/status
 
@@ -17,6 +25,8 @@ topic write home/SW02/ack
 topic write home/SW02/info
 
 user gateway
+topic write home/SW02/ota/frame
+topic read home/SW02/ota/ack
 topic read home/SW01/telemetry
 topic read home/SW02/telemetry
 topic write home/SW01/cmd

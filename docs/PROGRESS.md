@@ -1,5 +1,154 @@
 # Tiến độ Smart Home IoT
 
+## Kết quả cuối OTA SW02
+
+- S3 relay nhận phản hồi boot phiên bản/slot từ SW02 qua MQTT và ESP-NOW. Bài test từ laptop trên hai board thật xác nhận “Cập nhật thành công · sw02_result_live · app0”, sau đó truyền probe và nhận “Đã quay về bản cũ · sw02_result_live · app0”. Điều khiển SW02 qua MQTT sau rollback đều khớp ACK/state.
+- Nguồn ảnh chạy thật: [GitHub OTA result bench](https://github.com/zronin-189/IoT_Smart_Home/releases/tag/sw02-ota-result-20261209). Đường publish của adapter đã PASS bằng transport mock; dashboard do người dùng thao tác.
+- Dashboard chọn thiết bị SW02 và Timeseries ota_sw02_summary. Khóa sẽ xuất hiện khi gateway phát trạng thái từ lần bấm OTA trên ThingsBoard. Hướng dẫn: .agent/thingsboard-sw02-ota-result-ui.md.
+
+## OTA SW02 kích hoạt từ ThingsBoard
+
+- Đã thêm nút OTA thử nghiệm SW02, RPC riêng trong adapter, hộp gửi kiểm version.json/SHA-256 trên laptop và relay MQTT → ESP-NOW trong app SW01. S3 app build/flash verify; MQTT SW02 Bật/Tắt và Node-RED HTTP 200 sau khi nạp.
+- Bản SW02 B dùng cho cloud OTA: [GitHub Releases](https://github.com/zronin-189/IoT_Smart_Home/releases/tag/sw02-espnow-cloud-ota-20261209). Đã tải công khai và đối chiếu cả hai asset.
+- Sau cập nhật ACL, lượt cố ý dừng truyền giữ nguyên bản ghi active app0 seq3 VALID; bản ghi slot dự phòng bị xóa. Lượt bấm OTA từ ThingsBoard kế tiếp gửi đủ 902400 byte, ACK FINISH 0; SW02 chọn app1 seq4 VALID. Điểm đo 889056 byte sau 166 giây tương đương khoảng 43 kbit/s toàn tuyến, dùng ACK sau mỗi gói 224 byte.
+- Rollback SW02 PASS: truyền ảnh thử reset lúc PENDING_VERIFY, sau reboot app0 seq5 ABORTED và app1 seq4 VALID; esptool verify_flash tại 0x150000 khớp đủ 902400 byte ảnh B tải GitHub. Bật/Tắt SW02 MQTT trả cả ACK/state và Node-RED trả HTTP 200 sau thử. Không ghi bootloader. Telemetry cloud của đợt OTA báo đến reboot_pending; kết quả boot/rollback nghiệm thu bằng otadata, đối chiếu flash và vòng lệnh MQTT.
+
+## OTA thử nghiệm SW02 qua ESP-NOW
+
+- Có bộ nhận OTA riêng cho bản pair-test và script `firmware/espnow-pair-test/tools/send_ota.py`. Relay S3 nhận ảnh từ laptop qua UART; SW02 kiểm thứ tự gói và SHA-256 trước khi chọn slot boot.
+- Arduino CLI ESP32 core 3.3.8 build thành công cho SW02 A/B và S3 relay. SW02 từ chối ảnh có SHA-256 sai, sau đó boot bản B từ app1 qua ESP-NOW. ACK relay ngay sau reboot chưa thấy; sau khi phục hồi S3 sản xuất, Bật/Tắt MQTT thành công.
+- Phát hành [version.json và file.bin](https://github.com/zronin-189/IoT_Smart_Home/releases/tag/sw02-espnow-ota-bench-20261209). Laptop tải lại công khai, đối chiếu 902400 byte và SHA-256 rồi gửi qua USB đến S3; S3 relay không dây đến SW02. Serial báo `OTA_BOOT version=sw02_ota_a slot=app0`.
+- SW01 đã phục hồi app sản xuất và xác minh hash, Node-RED HTTP 200, SW02 Bật/Tắt MQTT thành công. Bốn thao tác ThingsBoard sau OTA có đủ ACK đúng trạng thái. OTA kích hoạt từ cloud, rollback tự động và gián đoạn đường truyền chưa nghiệm thu.
+
+## Dashboard ThingsBoard Smart Home — 2026-12-09
+
+- Nhập dashboard riêng [Smart Home](https://eu.thingsboard.cloud/dashboards/all/5ce14f00-f37c-11f1-bdc8-3b9a6d1ab772). Dashboard SW01 cũ vẫn có trong danh sách. JSON nguồn: `.agent/thingsboard-smart-home.json`.
+- Hai nhóm SW01 trong nhà và SW02 ngoài trời có trạng thái cùng nút Bật/Tắt riêng. Biểu đồ nhiệt độ hai thiết bị dùng °C và bỏ seq. Ở viewport 390 px, widget xếp dọc; sidebar quản trị vẫn chiếm chỗ trong trình duyệt thử. Chưa kiểm tra điện thoại thật.
+- Bấm Bật SW01, Bật SW02, Tắt SW01, Tắt SW02 trên ThingsBoard. Cả bốn ACK MQTT đều báo thành công và trả đúng trạng thái. Công tắc và cảm biến đang mô phỏng.
+
+## Arduino CLI và mã tham chiếu SW02
+
+- Arduino CLI với ESP32 core 3.3.8 đã biên dịch cho `esp32:esp32:esp32` hai bản: `firmware/reference/te/te.ino` và firmware ESP-NOW mock SW02.
+- Bản tham chiếu bỏ công tắc kích mức thấp và OLED. Công tắc kích mức cao, phản hồi Opto mức LOW, DHT11 và quang trở vẫn có trong mã. Pin J3/J4 lấy từ sketch cũ và cần xác minh trên phần cứng trước khi dùng.
+- Đã sao lưu toàn bộ app0 SW02 (1,310,720 byte) và nạp bản mock qua Arduino CLI vào app0, hash xác minh thành công. Node-RED laptop được khởi động lại và dashboard trả HTTP 200.
+- Kiểm thử live: broker nhận telemetry SW01. Lệnh SW02 hết thời gian chờ ACK/state; không thấy topic SW02 trong lượt nghe. Serial SW02 báo `rx=1 send_failures=18 peer=known`. Cần chẩn đoán chiều gửi ESP-NOW SW02 → SW01 trước khi nghiệm thu.
+- Kiểm tra lại sau khi reset: hai board ở kênh 2, S3 nhận diện đúng MAC SW02 và SW02 báo `rx=2 send_failures=0 peer=known`. MQTT v5 xác nhận broker laptop cho tài khoản `esp` gửi ACK SW01 (mã 0) nhưng từ chối ACK, telemetry và status SW02 (mã 135). ACL trong repo đã có quyền SW02. Chờ đồng ý cập nhật ACL Mosquitto đang chạy rồi thử lại ON/OFF.
+- Sau khi cập nhật ACL Mosquitto laptop, kiểm thử MQTT trực tiếp SW02 Bật rồi Tắt đều trả ACK và trạng thái khớp request ID qua cặp ESP32 thật. Dashboard Node-RED và ThingsBoard chưa được bấm trong lượt này.
+- Dashboard laptop dùng một `ui-base` cho các trang để sửa lỗi trùng cấu hình. Đã gỡ trang Giám Sát Tốc Độ và ba widget motor theo yêu cầu, có bản sao flow trong `.agent/`. Trang Thiết bị mở được và nút SW02 đã được bấm Bật/Tắt. Lượt theo dõi MQTT chưa thấy ACK/state từ các lần bấm này; kiểm thử trực tiếp MQTT trước đó đã PASS. Serial SW02 là `/dev/ttyUSB0` ở 115200 baud.
+- Sửa nút Node-RED không phát lệnh bằng cách nạp `functionGlobalContext` từ cấu hình mẫu Smart Home vào settings laptop và khởi động lại PM2. Bấm thật Bật/Tắt SW02 trên trang Thiết bị: hai lượt đều thấy ACK `success=true` và state khớp request ID. Dashboard hiển thị dữ liệu SW02. ThingsBoard chưa kiểm thử trong lượt này.
+- Công tắc vật lý chưa cắm. Chỉ dùng firmware mock cho kiểm thử MQTT và ESP-NOW trên board trong đợt này.
+
+## Chuyển gateway sang laptop và sửa mapping board — 2026-12-09
+
+- `[verified: user + chip identity]` Mapping đúng là **SW01 indoor parent = ESP32-S3 MAC `98:3d:ae:ea:6b:90`**; **SW02 outdoor child = ESP32-D0WD-V3 MAC `fc:e8:c0:7b:8a:88`**. Lần trước tôi gán nhầm model board; các firmware hiện có cần được thay bằng đúng target trước nghiệm thu.
+- `[verified: laptop Node-RED + Mosquitto]` Mosquitto laptop đang nghe `192.168.1.10:1883`. Node-RED Admin API nhận flow gộp 149 node: giữ nguyên ba tab hiện có, thêm bốn tab Smart Home, không trùng ID; broker config được đặt `192.168.1.10:1883`. MQTT login/subscribe smoke test PASS. Bản flow trước triển khai được lưu mode 600 tại `.agent/laptop-nodered-before-smart-home-20261209.json`.
+- `[verified: build/hardware activity]` Node-RED PM2 ID 15 tạm dừng để nhả serial. Tôi đã xác nhận lại chip/MAC của cả hai board. NVS 20,480 byte của board classic đã đọc và được giữ mode 600 tại `.agent/outdoor-classic-nvs-before-laptop-20261209.bin`; app read trên classic bị ngắt trước khi hoàn tất và không được xem là backup.
+- SW01 S3 đã được nạp firmware parent và cấu hình MQTT laptop. Log xác nhận MQTT kết nối và broker nhận `home/SW01/telemetry` với `simulated=true` trong lượt kiểm tra trước. SW02 classic dùng để nạp USB trực tiếp khi thử nhanh logic. Khi thử toàn tuyến, S3 giữ vai trò parent và classic giữ vai trò child.
+- `[unresolved: E2E]` Chưa xác nhận laptop MQTT → SW01 S3 → ESP-NOW → SW02 classic → ACK/state; công tắc vật lý chưa cắm nên đầu ra vẫn mô phỏng.
+- Xem `.agent/laptop-gateway-plan.md`, `.agent/laptop-gateway-checks.md`, `.agent/sw01-sw02-role-plan.md` và `.agent/sw01-sw02-role-checks.md`.
+
+## Kiểm tra sâu ESP32 thường — 2026-12-08
+
+- `[verified: USB + esptool hardware]` CP2102 serial `0001` trên `/dev/ttyUSB0` được xác nhận là ESP32-D0WD-V3 rev 3.1, MAC `fc:e8:c0:7b:8a:88`; `flash_id` ổn định báo flash 4 MB (manufacturer `c4`, device `6016`). Cổng được Node-RED PM2 ID 15 giữ, đã tạm dừng đúng app để kiểm tra và khởi động lại ngay sau đó.
+- `[verified: flash read]` Đọc vùng app hiện tại tại `0x10000`, kích thước 739,200 byte thành công; bản lưu riêng tư `.agent/esp32-classic-app0-current.bin` mode 600. `esptool image_info` xác nhận ESP32 image có đủ 5 segments, checksum và validation hash hợp lệ.
+- `[verified: build]` Rebuild `outdoor-child` PASS với PlatformIO core tạm trong `/tmp`, không sửa thư mục cài đặt toàn cục; binary 738,960 byte, image checksum/hash hợp lệ.
+- `[verified: controlled hardware diagnostic]` Nạp image chẩn đoán vào app0 `0x10000` và `verify OK`; monitor serial 115200 đọc lặp `STATS role=outdoor-child rx=0 send_failures=0 peer=discovering`. `rx=0`/discovering là dự kiến vì S3 không chạy parent pair-test trong lúc này. Firmware chỉ mô phỏng switch, không chạm GPIO.
+- `[verified: restored]` Đã khôi phục vùng app0 đã đụng tới từ backup riêng tư `.agent/esp32-classic-app0-restore.bin` (741,376 B, mode 600); esptool `verify OK` sau khi ghi và reset. NVS, bootloader, partition table và eFuse không bị ghi.
+- `[verified: previous ESP-NOW pair-test]` Hồ sơ kiểm thử trước đó ghi nhận board này đã trao đổi ON/OFF, ACK và telemetry qua ESP-NOW ổn định 20 giây; lượt chẩn đoán hiện tại bổ sung bằng chứng chip boot được với image mới và UART phát log.
+- `[verified: service restored]` Node-RED PM2 ID 15 đã khởi động lại; `http://127.0.0.1:1880/` trả HTTP 200 và `/dev/ttyUSB0` lại do Node-RED giữ.
+
+## Gateway điện thoại tạm dừng do tải CPU cao — 2026-12-08
+
+- `[verified: Android + LAN]` Điện thoại `.7` vẫn có Wi‑Fi và ADB USB; lúc kiểm tra không có listener ở cổng 1880/1883. ADB shell thấy 3 tiến trình Mosquitto và 2 Node-RED thuộc UID Termux, mỗi tiến trình đo một lần khoảng 80–120% CPU; nhiệt độ pin báo 38.4 C.
+- `[verified: Android action]` TERM trong Termux bị từ chối với hai tiến trình; đã dừng đúng các tiến trình qua `run-as` dưới UID Termux. Hiện Mosquitto/Node-RED trên điện thoại đều dừng, cổng 1880/1883 đóng; laptop Node-RED không bị dừng.
+- `[verified: thermal observation]` Sau khi dừng gateway và tắt màn hình, nhiệt độ pin đọc được 35.0 C; ADB USB vẫn báo `device`, Wi‑Fi vẫn `192.168.1.7`. Đây là các lần đo liên tiếp, không khẳng định gateway là nguyên nhân duy nhất.
+- `[unresolved: root cause]` Chưa biết các bản tiến trình được khởi động bởi boot scripts nào. Người dùng đã duyệt truy vấn metadata/mã lỗi có lọc; nội dung script và dòng log thô vẫn chưa được đọc/in. Không khởi động lại gateway cho đến khi giải thích được tải CPU.
+- Kiểm tra flow local: 83 node, 8 function, 1 debug và một inject lịch 10 giây; `check-phase6.cjs` và `check-schedule.cjs` PASS. Xem kế hoạch [`.agent/s3-mqtt-gateway-plan.md`](../.agent/s3-mqtt-gateway-plan.md) và checks [`.agent/s3-mqtt-gateway-checks.md`](../.agent/s3-mqtt-gateway-checks.md).
+
+## Gateway điện thoại hoạt động lại — 2026-12-08
+
+- `[verified: Android]` Đo từng tiến trình bằng chênh lệch bộ đếm CPU. Mosquitto chạy riêng ở loopback dùng 0.1%, chạy riêng trên LAN dùng 0.4%, Node-RED chạy riêng dùng 13.3% trong mẫu ngay sau khởi động. Khi chạy cả cặp sau triển khai, Mosquitto dùng 0.1%, Node-RED dùng 0.7% trong 40.11 giây và nhiệt pin từ 31.2 xuống 31.1 C.
+- `[verified: source + Android]` `gateway.sh` chuyển đầu vào của hai daemon về `/dev/null` để chúng chạy tách khỏi phiên gọi. Đã triển khai trong Termux, giữ bản script trước khi sửa và kiểm tra gọi `start` lần nữa giữ nguyên hai PID. Gateway được để chạy.
+- `[verified: Android]` Khi màn hình tắt, trong 22.16 giây Mosquitto dùng 0.1%, Node-RED dùng 0.8%, nhiệt pin từ 31.2 xuống 31.1 C.
+- `[verified: Android + LAN]` Xác thực MQTT và subscribe thành công. Sau triển khai, nhận một mẫu mô phỏng mới của SW01 trong cửa sổ kiểm tra 16 giây. Dashboard LAN trả HTTP 200. Checker flow Phase 6 và lịch hằng ngày PASS.
+- `[unresolved: cause + battery]` Chưa tái tạo có kiểm soát mức CPU 99% trước đây để khẳng định nguyên nhân. Chưa đo thời lượng chạy khi rút nguồn USB, kiểm tra tự bật lại khi reboot hoặc nghiệm thu lại lệnh điều khiển và cloud.
+
+## Soak gateway chạy pin và quản lí dịch vụ — 2026-12-08
+
+- `[verified: Android, 30 phút]` ADB Wi‑Fi duy trì kết nối sau khi rút USB. Màn hình tắt; battery level giữ 99% trong toàn bộ 30 mẫu mỗi phút, nhiệt độ đo được trong khoảng 30.8–31.7 C. Đây là độ phân giải phần trăm nguyên, không quy đổi thành thời lượng pin.
+- `[verified: Android]` Mosquitto và Node‑RED vẫn chạy đủ 30 phút. Bộ đếm CPU giảm dần trong các mẫu, lần cuối lần lượt 0.0% và 0.8%; chỉ một PID mỗi dịch vụ.
+- `[requirement: service management]` Dịch vụ IoT mới phải được tích hợp vào một luồng quản lí thống nhất có start/stop/status, chống chạy trùng, chạy độc lập phiên terminal và có log được giới hạn. Cập nhật health check của gateway khi thêm bridge/cloud service; không khởi chạy daemon rời rạc bằng lệnh ad hoc.
+- `[not verified]` Chưa thử mất điện thoại/reboot, khôi phục dịch vụ sau Android dọn nền, chạy dài nhiều giờ hoặc thời lượng pin thực. Lệnh điều khiển và ThingsBoard cloud cũng chưa được nghiệm thu ở lượt này.
+
+## Nghiệm thu lệnh dashboard và ThingsBoard — 2026-12-08
+
+- `[verified: Node-RED dashboard]` Bấm Bật cho SW01; giao diện nhận trạng thái `Bật · Đã xác nhận`. SW01 online, firmware 1.3.0, telemetry mới tiếp tục đến.
+- `[verified: ThingsBoard cloud + gateway]` RPC OFF cập nhật trạng thái ThingsBoard thành `false` và Node-RED hiện `Tắt · Đã xác nhận`. RPC ON cập nhật thành `true` và Node-RED hiện `Bật · Đã xác nhận`.
+- `[verified: mock hardware path]` Lệnh MQTT qua S3/ESP-NOW/child nhận ACK/state trên hai dashboard. Module công tắc chưa cắm nên trạng thái vẫn là mô phỏng.
+- Dịch vụ IoT mới cần cùng quy trình `start/stop/status`, chống chạy trùng, chạy độc lập phiên terminal và có log giới hạn.
+
+## Đo lại tải và cô lập gateway — 2026-12-08 (lịch sử)
+
+- `[verified: Android]` Sau khi bật lại đúng một Mosquitto + một Node-RED, `dumpsys cpuinfo` báo từng tiến trình gần 99% CPU trong lượt đo. Đã gửi TERM tới đúng hai PID và xác nhận chúng không còn trong danh sách tiến trình.
+- `[verified: Android]` Nhiệt độ pin đọc 31.2–31.5 C khi cặp dịch vụ vừa chạy, và 32.3 C sau khi dừng. Các mẫu ngắn chưa phải soak và không đủ để kết luận quan hệ nguyên nhân.
+- `[verified: filtered logs]` Theo phạm vi lọc đã được duyệt, log broker/Node-RED không có các mã `ECONNRESET`, `ECONNREFUSED`, `EADDRINUSE`, `EHOSTUNREACH`, `EACCES`, `ENOTFOUND` hay `denied` được truy vấn. Không đọc/in dòng log thô hoặc credential.
+- `[verified: static source]` `gateway.sh` khởi động Mosquitto và Node-RED riêng; flow local có inject lịch 10 giây. Không tìm thấy vòng lặp chặt tĩnh trong flow, nhưng chưa đủ bằng chứng xác định vì sao Android ghi CPU rất cao.
+- `[unresolved: S3 telemetry]` Probe subscribe cục bộ trong Termux không chạy thành công; chưa xác nhận telemetry S3 đang tới broker. Do tải cao, gateway hiện để dừng và chưa bật lại.
+- Kế hoạch và acceptance checks: [`.agent/s3-mqtt-gateway-plan.md`](../.agent/s3-mqtt-gateway-plan.md), [`.agent/s3-mqtt-gateway-checks.md`](../.agent/s3-mqtt-gateway-checks.md).
+
+## Checkpoint S3 parent → gateway điện thoại — 2026-12-08
+
+- `[verified: source]` Firmware S3 được nối vai trò parent: đọc lệnh `home/SW01/cmd` từ MQTT, chuyển set_switch qua ESP-NOW, rồi publish telemetry/state/ACK của child dưới danh tính SW01. Command callback đưa request qua FreeRTOS queue để trạng thái ESP-NOW chỉ được xử lý trong loop.
+- `[verified: build + hardware]` `pio run -j 4 -e esp32s3-n16r8-v1_3_0 -d firmware` PASS; RAM 47,424/327,680 B, flash 968,077/6,553,600 B; binary 968,448 B. App0 image đã được flash/verify ở `0x10000`; bootloader, partition table, eFuse và NVS không bị flash. NVS chỉ được ghi qua provisioning sau backup.
+- `[verified: simulation]` R0-IOT contract, routing, dashboard và ThingsBoard mock checker đều PASS.
+- `[verified: local credential handling]` Credential MQTT mới nằm trong `firmware/include/secrets.local.h` (ignored, mode 600); không đưa vào tracked source. Mật khẩu Wi-Fi router không đổi.
+- `[verified: Android hardware]` ADB/USB debugging hoạt động khi màn hình tắt: màn hình ở `Dozing`, `Display Power: state=OFF`, nhưng `adb devices -l` vẫn báo điện thoại `device`. Termux đã nằm trong whitelist miễn tối ưu pin; không cần bật giữ màn hình sáng. Lỗi ADB trước đó là socket server bị sandbox chặn, không phải do màn hình.
+- `[verified: Android gateway + LAN]` ADB giữ kết nối khi màn hình tắt; Termux gateway đã khởi động lại. Node-RED phone `.7:1880` trả HTTP 200; Mosquitto `.7:1883` LISTEN. MQTT checker xác nhận username/password local được chấp nhận và user `esp` subscribe được `home/SW01/cmd`; không gửi lệnh/telemetry thử.
+- `[verified: S3 provisioning + backup]` S3 MAC `98:3d:ae:ea:6b:90`, flash 16 MB; app0/app1 mỗi 1,310,720 B. Backup app0 `.agent/s3-app0-before-phone-gateway.bin` (mode 600) và backup NVS `.agent/s3-nvs-before-phone-gateway.bin` (20,480 B, mode 600). SSID local khớp Wi-Fi hiện tại; provisioning lưu MQTT host phone `.7:1883`, user `esp` và trả `NETWORK_PROVISION_OK`.
+- `[verified: classic ESP32 health check]` Board ESP32-D0WD-V3 rev 3.1, MAC `fc:e8:c0:7b:8a:88`, flash 4 MB, partition table app0/app1 mỗi 1,310,720 B. Pair-test S3 parent + classic child chạy telemetry, ON/OFF và ACK đúng; parent `send_failures=0`. Classic có 135 send failures tích lũy từ lượt ghép với firmware production trước, nhưng counter không tăng trong pair-test ổn định 20 giây. Bằng chứng này không cho thấy lỗi phần cứng ESP32 thường.
+- `[unresolved: production S3 → phone MQTT]` S3 nối Wi-Fi thành công ở `192.168.1.6`, nhưng serial báo TCP `ECONNRESET` (socket errno 104) tới `192.168.1.7:1883`; broker không ghi connection từ `.6`. Từ laptop, cùng broker chấp nhận auth/subscribe. Chưa phân biệt xong lỗi AP/client isolation với tương tác MQTT/Wi-Fi trên board.
+- `[not run: cloud/module/OTA]` Dashboard/RPC → S3 → ESP-NOW → child → ThingsBoard end-to-end chưa chạy do MQTT transport reset. Module công tắc chưa cắm nên LED/state vẫn mock. OTA image relay qua ESP-NOW chưa triển khai.
+- Node-RED laptop PM2 ID 15 đã được dừng tạm để dùng `/dev/ttyUSB0`, sau đó khởi động lại; HTTP `127.0.0.1:1880` trả 200 và Node-RED giữ lại serial. Kế hoạch/checks: [`.agent/s3-phone-gateway-plan.md`](../.agent/s3-phone-gateway-plan.md), [`.agent/s3-phone-gateway-checks.md`](../.agent/s3-phone-gateway-checks.md).
+- Kế hoạch và acceptance checks: [`.agent/s3-phone-gateway-plan.md`](../.agent/s3-phone-gateway-plan.md), [`.agent/s3-phone-gateway-checks.md`](../.agent/s3-phone-gateway-checks.md).
+
+## Đảo vai trò ESP-NOW — 2026-12-08
+
+- `[verified: esptool + hardware]` Vai trò test hiện tại: S3 `98:3d:ae:ea:6b:90` là indoor parent (`/dev/ttyACM0`), ESP32 thường `fc:e8:c0:7b:8a:88` là outdoor child (`/dev/ttyUSB0`). Build hai target SUCCESS; chỉ app0 từng board được ghi và verify. Backup app0 1,310,720 byte/board nằm trong `.agent/reversed-s3-app0-before.bin` (SHA-256 `306980c3499b6f7201361b39d183c2b5101e23fd16d202ebd7bdd9988a689bb3`) và `.agent/reversed-classic-app0-before.bin` (SHA-256 `901f2ea8ac12a9b69944523e94aad97028bef91c69dff0e3281212005106f556`), mode 600.
+- `[verified: serial + hardware]` ESP-NOW qua role mới: parent gửi request 57 ON và 58 OFF, child in `COMMAND ... simulated=YES`, parent nhận ACK khớp; telemetry từ child phản ánh ON/OFF; `send_failures=0`. Chỉ mô phỏng, người dùng xác nhận module chưa cắm.
+- `[verified: host]` Node-RED production đã khởi động lại, Dashboard `/dashboard/overview` HTTP 200; broker nghe `192.168.1.10:1883`. Node-RED production dùng `/dev/ttyUSB0` nên phải nhả cổng trước khi mở monitor child.
+- Chưa kết nối Wi-Fi/MQTT trực tiếp trên S3, dashboard/RPC thật, hay OTA relay qua ESP-NOW. Kế hoạch `.agent/reversed-pair-plan.md`, `.agent/dashboard-serial-demo-plan.md`; tiếp tục từ bước 3. Không kết luận LED thật khi chưa cắm module.
+
+## Trạng thái mới nhất — kiểm thử hai ESP32 — 2026-12-08
+
+- `[verified: hardware + broker + Node-RED mock]` Hoàn tất lệnh mock từ hai nguồn: `thingsboard_rpc_mock` bật outdoor và nhận ACK `ON`; `node_red_mock` tắt outdoor và nhận ACK `OFF`. Log bridge kết thúc `E2E_PASS ack_sources=node_red_mock,thingsboard_rpc_mock telemetry_samples=15`. ESP-NOW chạy trên ESP32-D0WD-V3 indoor + ESP32-S3 outdoor; telemetry/switch vẫn là dữ liệu mô phỏng, không điều khiển GPIO.
+- MQTT broker đã được cập nhật sang `192.168.1.10:1883`; listener hoạt động và các lệnh/telemetry broker smoke PASS. Bridge đăng nhập bằng user `esp`, vì ACL của `gateway` chỉ cho ghi `home/SW01/cmd`, còn user `esp` được phép đọc command và ghi ACK/state/telemetry. Không nới ACL.
+- Hai inject test chạy qua flow Node-RED cô lập trên cổng 1881. Sau kiểm thử đã dừng app test, chạy lại PM2 `node-red`; production `/`, `/flows`, `/dashboard/overview` trả HTTP 200 và tiến trình production giữ lại `/dev/ttyUSB0`.
+- Quy trình lặp lại: [`ESP_NOW_TWO_BOARD_PROCEDURE.md`](ESP_NOW_TWO_BOARD_PROCEDURE.md). Script test: `gateway/scripts/deploy-espnow-test-flow.cjs` và `gateway/scripts/bridge-espnow-test.cjs`.
+- Giới hạn: đây là laptop MQTT/serial bridge thay vai trò gateway; firmware parent chưa có Wi-Fi/MQTT. `thingsboard_rpc_mock` không phải ThingsBoard Cloud RPC thật. OTA status/install qua ESP-NOW chưa được kiểm thử.
+
+## Checkpoint MQTT broker laptop — 2026-12-08
+
+- `[verified: host]` Mosquitto 2.0.22 systemd service nghe `192.168.1.10:1883`; Node-RED production trở lại nghe `0.0.0.0:1880` sau kiểm thử cô lập.
+- `[verified: host]` MQTT smoke qua LAN PASS: tài khoản ESP publish và gateway nhận `home/SW01/info`; anonymous connection bị từ chối; ESP publish chéo sang `home/SW02/telemetry` bị ACL từ chối. Chỉ log kết quả PASS, không in credential.
+- `[verified: repo]` Nguồn cấu hình/mật khẩu gốc và ACL lưu trong `gateway/mqtt/` (ignored; file mode `600`); broker hiện dùng LAN IP `192.168.1.10`. Nếu router đổi IP, listener cần cập nhật.
+- Chưa có SmartHome flow Node-RED, kết nối ESP32 qua broker hoặc ThingsBoard trong checkpoint này; flow Motor Speed được giữ nguyên.
+- Node-RED port 1880 vẫn đang chạy. Chưa thêm flow SmartHome hay kết nối ThingsBoard/ESP32 qua broker.
+
+## Checkpoint đổi board indoor — 2026-12-08
+
+- `[verified: user + esptool 4.7.0, 115200]` Board indoor vừa đổi từ S3 sang ESP32 thường 38 chân. `INDOOR_PARENT` đọc được ESP32-D0WD-V3 rev 3.1, MAC `fc:e8:c0:7b:8a:88`, flash 4 MB, qua CP2102 `/dev/ttyUSB0`.
+- `[verified: esptool 4.7.0]` S3 còn lại giữ vai trò `OUTDOOR_CHILD`, MAC `98:3d:ae:ea:6b:90`, `/dev/ttyACM0`.
+- Node-RED Modbus RTU đang giữ `/dev/ttyUSB0`; đã dừng tạm qua PM2 theo xác nhận người dùng, đọc board, rồi khởi động lại. Editor `/flows` và Dashboard `/dashboard/overview` đều trả HTTP 200; Node-RED mở lại cổng serial.
+- Pair-test firmware và lượt test ESP-NOW trước đó nhắm hai board S3, nên chưa tính là nghiệm thu cặp phần cứng mới. Cần cấu hình/build lại cho ESP32-D0WD-V3 làm parent trước khi backup/nạp; không nạp ở checkpoint nhận dạng này.
+
+## Checkpoint kiểm thử mock command — 2026-12-08
+
+- Build PASS với indoor ESP32-D0WD-V3 (`esp32dev`) + outdoor ESP32-S3; cả hai dùng 115200 baud.
+- Backup ESP32 classic app0 đủ 1,310,720 byte, mode `600`, SHA-256 `f79c58aa9ab22d31dac51caf2f58dc4665c5c50aa78861d9c620de64c9fc1bca`. Bảng phân vùng thực khớp build; chỉ app0 được ghi/verify. NVS, otadata, bootloader, partition table và eFuse giữ nguyên.
+- `[verified: hardware]` Child S3 đang chạy đúng image; parent classic nhận telemetry child. Lệnh `OUT ON` request 214 và `OUT OFF` request 215 đều được child ACK đúng trạng thái; parent `rx=89`, `send_failures=0`. Đây là ESP-NOW thật với trạng thái/cảm biến mô phỏng.
+- `[verified: broker + Node-RED + hardware]` Broker sau cập nhật listener IP `.10` nhận lệnh mock và trả publish ACK cho bridge; hai source nhận ACK đúng state, 15 mẫu telemetry được publish. ACL ban đầu không cho `gateway` subscribe lệnh; bridge đổi sang tài khoản `esp` hiện có quyền đúng theo ACL.
+- Node-RED test runtime cổng 1881 chỉ dùng trong acceptance và đã dừng. Production PM2 `node-red` được khởi động lại; `/`, `/flows`, `/dashboard/overview` HTTP 200, production mở lại `/dev/ttyUSB0`.
+
 ## Điểm tiếp tục hiện tại — 2026-12-07
 
 - **Trạng thái:** Phase 0–6 đã hoàn tất theo các checkpoint ghi bên dưới. T16 Phase 7 PASS cho trường hợp bootloader phát hiện app còn `PENDING_VERIFY` sau reset và tự fallback; đường app tự báo verification-fail vẫn unresolved. Xem `docs/TEST_PLAN.md` và `.agent/phase7-rollback-checks.md`. Roadmap tích hợp hệ thống thực hiện hành là [`REAL_SMART_HOME_IMPLEMENTATION_ROADMAP.md`](../REAL_SMART_HOME_IMPLEMENTATION_ROADMAP.md) v0.2; roadmap prototype [`SMART_HOME_IOT_IMPLEMENTATION_PLAN.md`](../SMART_HOME_IOT_IMPLEMENTATION_PLAN.md) được giữ để tra cứu baseline.

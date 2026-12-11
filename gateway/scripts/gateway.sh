@@ -41,11 +41,11 @@ if (!fs.existsSync('flows_cred.json')) {
 }
 JS
         if ! running broker "$broker_pattern"; then
-            nohup mosquitto -c mqtt/mosquitto.conf > mqtt/broker.log 2>&1 &
+            nohup mosquitto -c mqtt/mosquitto.conf < /dev/null > mqtt/broker.log 2>&1 &
             echo "$!" > mqtt/broker.pid
         fi
         if ! running red "$red_pattern"; then
-            TZ=Asia/Ho_Chi_Minh nohup node node_modules/node-red/red.js --userDir "$PWD" --settings "$PWD/settings.js.example" > mqtt/node-red.log 2>&1 &
+            TZ=Asia/Ho_Chi_Minh nohup node node_modules/node-red/red.js --userDir "$PWD" --settings "$PWD/settings.js.example" < /dev/null > mqtt/node-red.log 2>&1 &
             echo "$!" > mqtt/red.pid
         fi
         sleep 3

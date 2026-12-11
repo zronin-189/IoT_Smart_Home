@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "projects": [
+    {
+      "id": "6b7432e6-47f8-4d0a-ad80-208773ed53e9",
+      "name": "Nhà thông minh - Kiểm thử phần cứng",
+      "createdAt": "2026-11-01T07:17:18.791Z",
+      "diagrams": [
+        {
+          "id": "df3b8e54-a302-4cc9-a929-2423971e6b57",
+          "name": "Nhà thông minh - Kiểm thử phần cứng",
+          "code": "flowchart TB\n  subgraph T5[\"TẦNG 5 — CLOUD\"]\n    TB[\"ThingsBoard Cloud<br/>Dashboard • telemetry • RPC\"]\n  end\n\n  subgraph T4[\"TẦNG 4 — GATEWAY\"]\n    NR[\"Node-RED<br/>Thu thập và tổng hợp dữ liệu từ các MCU<br/>Định tuyến RPC điều khiển • đẩy telemetry lên Cloud<br/>Gửi gói trạng thái tổng hợp về S3\"]\n    MQTT[\"Mosquitto MQTT Broker<br/>Message trong mạng LAN\"]\n  end\n\n  subgraph T3[\"TẦNG 3 — MCU KẾT NỐI GATEWAY\"]\n    INDOOR[\"ESP32 thường — board trong nhà<br/>Wi-Fi / MQTT trực tiếp tới Gateway<br/>2 cổng 5 chân: P1, P2<br/>Nhận diện module động theo điện áp biến trở<br/>Trạng thái mỗi cổng: trống / hợp lệ / không hợp lệ\"]\n    BRIDGE[\"ESP32-S3 — board trung gian<br/>Wi-Fi / MQTT tới Gateway • chuyển tiếp dữ liệu ngoài trời<br/>2 cổng 5 chân: P1, P2 • nhận diện module động bằng biến trở<br/>Trạng thái mỗi cổng: trống / hợp lệ / không hợp lệ<br/>Đọc ACS712 • tính năng lượng • cập nhật OLED\"]\n  end\n\n  subgraph T2[\"TẦNG 2 — MCU NGOÀI TRỜI\"]\n    OUTDOOR[\"ESP32 thường — board ngoài trời<br/>ESP-NOW với ESP32-S3<br/>2 cổng 5 chân: P1, P2<br/>Nhận diện module động theo điện áp biến trở<br/>Trạng thái mỗi cổng: trống / hợp lệ / không hợp lệ\"]\n  end\n\n  subgraph T1[\"TẦNG 1 — MODULE / CẢM BIẾN\"]\n    SWITCHBOARDS[\"2–3 bo perfboard công tắc<br/>Mỗi bo: 2 công tắc độc lập + 2 LED\"]\n    DHT[\"DHT11 • n module\"]\n    LDR[\"Quang trở tùy chọn • n module\"]\n    ACS[\"Module đo dòng ACS712\"]\n    OLED[\"Màn hình OLED<br/>Hiển thị trạng thái tổng hợp\"]\n  end\n\n  MQTT --> |\"Telemetry từ các MCU\"| NR\n  NR --> |\"Telemetry\"| TB\n  TB --> |\"RPC điều khiển\"| NR\n  NR --> |\"Lệnh điều khiển và gói trạng thái tổng hợp\"| MQTT\n\n  MQTT --> |\"Lệnh cho board trong nhà\"| INDOOR\n  INDOOR --> |\"Telemetry, loại module, trạng thái P1/P2\"| MQTT\n  MQTT --> |\"Lệnh bo outdoor / gói OLED\"| BRIDGE\n  BRIDGE --> |\"Telemetry MCU\"| MQTT\n  BRIDGE <--> |\"ESP-NOW: lệnh và dữ liệu\"| OUTDOOR\n  BRIDGE --> |\"Hiển thị dữ liệu tổng hợp\"| OLED\n\n  SWITCHBOARDS -.-> |\"Cắm vào P1/P2; phân bổ TBD\"| INDOOR\n  SWITCHBOARDS -.-> |\"Cắm vào P1/P2; phân bổ TBD\"| BRIDGE\n  SWITCHBOARDS -.-> |\"Cắm vào P1/P2; phân bổ TBD\"| OUTDOOR\n  DHT -.-> |\"Board/cổng TBD\"| INDOOR\n  DHT -.-> |\"Board/cổng TBD\"| BRIDGE\n  DHT -.-> |\"Board/cổng TBD\"| OUTDOOR\n  LDR -.-> |\"Board/cổng TBD\"| INDOOR\n  LDR -.-> |\"Board/cổng TBD\"| BRIDGE\n  LDR -.-> |\"Board/cổng TBD\"| OUTDOOR\n  ACS -.-> |\"Kết nối / chân cắm TBD\"| BRIDGE\n\n  classDef cloud fill:#dbeafe,stroke:#2563eb,color:#172554,stroke-width:2px\n  classDef gateway fill:#dcfce7,stroke:#16a34a,color:#14532d,stroke-width:2px\n  classDef mcu fill:#fef3c7,stroke:#d97706,color:#78350f,stroke-width:2px\n  classDef device fill:#f3e8ff,stroke:#9333ea,color:#581c87,stroke-width:2px\n  class TB cloud\n  class NR,MQTT gateway\n  class INDOOR,BRIDGE,OUTDOOR mcu\n  class SWITCHBOARDS,DHT,LDR,ACS,OLED device",
+          "theme": "default",
+          "layout": "auto",
+          "updatedAt": "2026-12-09T10:11:13.457Z",
+          "history": []
+        }
+      ]
+    }
+  ]
+}

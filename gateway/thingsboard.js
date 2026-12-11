@@ -5,7 +5,7 @@ const TOKEN_FILE = path.join(__dirname, 'mqtt', 'thingsboard.token');
 const RPC_TOPIC = 'v1/gateway/rpc';
 const { DEVICE, devices: registry } = require('./switch-control');
 
-function createAdapter(token, status, connect, command) {
+function createAdapter(token, status, connect, command, startSw02Ota = null) {
     const client = connect('mqtts://mqtt.eu.thingsboard.cloud:8883', {
         username: token,
         rejectUnauthorized: true,
@@ -47,6 +47,17 @@ function createAdapter(token, status, connect, command) {
                 client.publish(RPC_TOPIC, JSON.stringify({ device: request.device, id, data }), { qos: 0 });
             }
         };
+        if (request.device === 'SW02' && request.data.method === 'startSw02Ota' &&
+            request.data.params === true && startSw02Ota) {
+            const key = JSON.stringify([request.device, id]);
+            let entry = requests.get(key);
+            if (!entry) {
+                entry = { result: startSw02Ota(values => publish('SW02', { ts: Date.now(), values })) };
+                requests.set(key, entry);
+                if (requests.size > 32) requests.delete(requests.keys().next().value);
+            }
+            return reply(entry.result);
+        }
         if (!registry.has(request.device) || request.data.method !== 'setSwitch' ||
             typeof request.data.params !== 'boolean') {
             return reply({ success: false, error: 'invalid_command' });
@@ -162,7 +173,7 @@ function start(status, command) {
         status('token missing');
         return;
     }
-    return createAdapter(token, status, require('mqtt').connect, command);
+    return createAdapter(token, status, require('mqtt').connect, command, require('./sw02-ota').start);
 }
 
 module.exports = { start, createAdapter };

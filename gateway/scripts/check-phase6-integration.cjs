@@ -59,6 +59,12 @@ async function main() {
     acknowledge(commands[0]);
     assert.match(output.map(item => item?.[7]?.payload).filter(Boolean).at(-1), /SW01 · local_dashboard .* result: success/);
 
+    runRouter({ topic: 'control/local/SW02', payload: true });
+    await waitForCommand(2);
+    assert.equal(commands[1].topic, 'home/SW02/cmd');
+    acknowledge(commands[1]);
+    assert.match(output.map(item => item?.[7]?.payload).filter(Boolean).at(-1), /SW02 · local_dashboard .* result: success/);
+
     // Run the actual schedule Function Node and route its output into the router.
     const fileContext = new Map();
     const scheduleContext = {
@@ -73,8 +79,8 @@ async function main() {
     const due = runSchedule({ topic: 'schedule/tick' });
     assert.deepEqual(due[0], { topic: 'control/schedule', payload: true });
     runRouter(due[0]);
-    await waitForCommand(2);
-    acknowledge(commands[1]);
+    await waitForCommand(3);
+    acknowledge(commands[2]);
     assert.match(output.map(item => item?.[7]?.payload).filter(Boolean).at(-1), /SW01 · daily_schedule .* result: success/);
 
     // Run the actual sequential scene Function Node with cloud still offline.
@@ -91,18 +97,18 @@ async function main() {
         { get: key => sceneContext.get(key), set: (key, value) => sceneContext.set(key, value) },
         node, { topic: 'scene/run', payload: 'off_all' },
     );
-    await waitForCommand(3);
-    acknowledge(commands[2]);
     await waitForCommand(4);
-    assert.equal(JSON.parse(commands[3].payload).source, 'local_scene');
     acknowledge(commands[3]);
+    await waitForCommand(5);
+    assert.equal(JSON.parse(commands[4].payload).source, 'local_scene');
+    acknowledge(commands[4]);
     await sceneFinished;
     node.send = send;
 
     assert.equal(context.get('cloudState'), 'offline');
-    assert(commands.slice(0, 4).every(command => command.topic.startsWith('home/SW')));
+    assert(commands.slice(0, 5).every(command => command.topic.startsWith('home/SW')));
     assert.deepEqual(commands.map(command => JSON.parse(command.payload).source), [
-        'local_dashboard', 'daily_schedule', 'local_scene', 'local_scene',
+        'local_dashboard', 'local_dashboard', 'daily_schedule', 'local_scene', 'local_scene',
     ]);
     const sceneLog = output.map(item => item?.[7]?.payload).filter(Boolean).at(-1);
     assert.match(sceneLog, /SW02 · local_scene .* result: success/);

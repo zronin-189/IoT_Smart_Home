@@ -11,7 +11,8 @@ constexpr ModuleKind classifyModule(int adc) {
   if (adc < 0) return ModuleKind::Invalid;
   if (adc < 300) return ModuleKind::Empty;
   if (adc >= 650 && adc <= 1150) return ModuleKind::SwitchHigh;
-  if (adc >= 2050 && adc <= 2550) return ModuleKind::Dht11;
+  // The bench DHT11 on J4 reads 2027–2028 with the current wiring.
+  if (adc >= 2000 && adc <= 2550) return ModuleKind::Dht11;
   if (adc >= 2750 && adc <= 3250) return ModuleKind::LightDigital;
   return ModuleKind::Invalid;
 }

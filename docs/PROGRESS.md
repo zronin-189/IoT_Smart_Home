@@ -310,3 +310,12 @@
 - MQTT LAN recovered at `192.168.1.216:1883`. Live Node-RED LAN broker deploy returned HTTP 200. The S3 USB setup accepted a host-only update (`WIFI_SETUP_OK`), and the restored IndoorS3 app0 passed flash hash verification. Before the update S3 serial saw both switch modules over ESP-NOW but attempted MQTT at the old IP.
 - Live dashboard test passed for SW01/J3 and SW02/J4: ON then OFF from Node-RED and again from ThingsBoard. Node-RED showed confirmed ON and confirmed OFF for both after each dashboard's commands. Both ended OFF. Physical LEDs were not observed. The existing ThingsBoard SW02 status card still displayed false during the cloud ON check, while Node-RED confirmed ON.
 - ThingsBoard status cards now use device SW01/J3 and SW02/J4 with telemetry key `switch_state` and explicit outdoor labels. After saving, both cards showed fresh `true` after ON and fresh `false` after OFF. Both switches ended OFF.
+
+### Outdoor DHT11
+
+- Direct serial measured J3 ADC 850–851 (switch) and J4 ADC 2027–2028 (previously invalid at the 2050 minimum). The DHT11 lower boundary is now 2000, while the switch and light ranges are unchanged.
+- Outdoor Arduino firmware reads DHT11 on the existing J3/J4 data pin after warm-up and forwards finite measurements through ESP-NOW. The S3 routes them to the matching switch device telemetry topic with explicit DHT11 port metadata. Both Arduino builds passed.
+- The Node-RED flow and ThingsBoard import JSON contain temperature and humidity charts for DHT11. History is preserved on unplug and no synthetic points are appended. Visual dimming and live cloud widget deployment are pending.
+- Both app0 uploads verified. S3 logged `PORT_RX J4 module=dht11` with MQTT connected. Node-RED targeted deploy returned HTTP 200 and both charts plotted live data, including 29.8 °C / 73%. ThingsBoard live chart was updated and showed fresh temperature and humidity from J4. The live chart still inherits °C on the humidity series; the repository export specifies %. Unplug behavior and visual dimming have not been tested.
+- ThingsBoard live humidity units corrected for both series. SW02/J4 displayed 72%. Cloud chart dimming was dropped at the user's request.
+- Node-RED dims both DHT11 charts after 8 seconds without a new sample, using the browser's receipt time and preserving history. Targeted deploy returned HTTP 200 and the dashboard showed its no-recent-sample label. The S3 serial port was absent at the final check, so a controlled unplug/replug test remains unverified.

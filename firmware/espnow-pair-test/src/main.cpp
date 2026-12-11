@@ -7,6 +7,7 @@
 #include <cstring>
 #ifdef SMART_HOME_OUTDOOR_PORTS
 #include "../../arduino/common/module_contract.h"
+#include <DHT.h>
 #endif
 #ifdef BENCH_ESPNOW_OTA
 #include "bench_ota.h"
@@ -123,8 +124,9 @@ void registerPeer(const uint8_t *mac) {
 }
 
 #ifdef SMART_HOME_OUTDOOR_PORTS
-struct SwitchPort { uint8_t id, feedback, control; bool outputEnabled; int adc = 0; };
+struct SwitchPort { uint8_t id, feedback, control; bool outputEnabled; int adc = 0; uint32_t dhtSince = 0; bool dhtActive = false; };
 SwitchPort switchPorts[] = {{33, 16, 17, false}, {32, 25, 18, false}};
+DHT dhtSensors[] = {{17, DHT11}, {18, DHT11}};
 
 smart_home::ModuleKind scanPort(SwitchPort &port) {
     int sum = 0;
@@ -140,6 +142,7 @@ smart_home::ModuleKind scanPort(SwitchPort &port) {
         pinMode(port.control, INPUT);
         port.outputEnabled = false;
     }
+    if (kind != smart_home::ModuleKind::Dht11) port.dhtActive = false;
     return kind;
 }
 #endif
@@ -155,6 +158,22 @@ void sendInfo() {
         const uint8_t flags = static_cast<uint8_t>(0x40 + index + (static_cast<uint8_t>(kind) << 1));
         Serial.printf("PORT J%u adc=%d kind=%u opto=%u\n", index + 3, port.adc, static_cast<unsigned>(kind), actual);
         sendPacket(Packet{kPacketMagic, kInfo, localRole(), ++txSequence, actual, 0, 0, flags});
+        if (kind == smart_home::ModuleKind::Dht11) {
+            auto &sensor = dhtSensors[index];
+            if (!port.dhtActive) {
+                sensor.begin();
+                port.dhtActive = true;
+                port.dhtSince = millis();
+            } else if (millis() - port.dhtSince >= 2000) {
+                const float humidity = sensor.readHumidity();
+                const float temperature = sensor.readTemperature();
+                if (isfinite(temperature) && isfinite(humidity)) {
+                    const auto channel = static_cast<uint8_t>(0x40 | index);
+                    sendPacket(Packet{kPacketMagic, kTelemetry, localRole(), ++txSequence,
+                                      false, temperature, humidity, channel});
+                }
+            }
+        }
         delay(15);
     }
 #else

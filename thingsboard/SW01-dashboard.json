@@ -20,9 +20,9 @@
               "deviceId": "5f909ba0-f17b-11f1-9c60-69ef0c4fdb88",
               "dataKeys": [
                 {
-                  "name": "temperature",
+                  "name": "dht11_temperature",
                   "type": "timeseries",
-                  "label": "SW01 · Trong nhà",
+                  "label": "SW01 · J3 · Nhiệt độ",
                   "color": "#0F766E",
                   "settings": {
                     "yAxisId": "default",
@@ -95,6 +95,83 @@
                   },
                   "decimals": 1,
                   "units": "°C"
+                },
+                {
+                  "name": "dht11_humidity",
+                  "type": "timeseries",
+                  "label": "SW01 · J3 · Độ ẩm",
+                  "color": "#9333ea",
+                  "settings": {
+                    "yAxisId": "default",
+                    "showInLegend": true,
+                    "dataHiddenByDefault": false,
+                    "type": "line",
+                    "lineSettings": {
+                      "showLine": true,
+                      "step": false,
+                      "stepType": "start",
+                      "smooth": false,
+                      "lineType": "solid",
+                      "lineWidth": 2,
+                      "showPoints": false,
+                      "showPointLabel": false,
+                      "pointLabelPosition": "top",
+                      "pointLabelFont": {
+                        "family": "Roboto",
+                        "size": 11,
+                        "sizeUnit": "px",
+                        "style": "normal",
+                        "weight": "400",
+                        "lineHeight": "1"
+                      },
+                      "pointLabelColor": "rgba(0, 0, 0, 0.76)",
+                      "enablePointLabelBackground": false,
+                      "pointLabelBackground": "rgba(255,255,255,0.56)",
+                      "pointShape": "emptyCircle",
+                      "pointSize": 4,
+                      "fillAreaSettings": {
+                        "type": "none",
+                        "opacity": 0.4,
+                        "gradient": {
+                          "start": 100,
+                          "end": 0
+                        }
+                      }
+                    },
+                    "barSettings": {
+                      "showBorder": false,
+                      "borderWidth": 2,
+                      "borderRadius": 0,
+                      "showLabel": false,
+                      "labelPosition": "top",
+                      "labelFont": {
+                        "family": "Roboto",
+                        "size": 11,
+                        "sizeUnit": "px",
+                        "style": "normal",
+                        "weight": "400",
+                        "lineHeight": "1"
+                      },
+                      "labelColor": "rgba(0, 0, 0, 0.76)",
+                      "enableLabelBackground": false,
+                      "labelBackground": "rgba(255,255,255,0.56)",
+                      "backgroundSettings": {
+                        "type": "none",
+                        "opacity": 0.4,
+                        "gradient": {
+                          "start": 100,
+                          "end": 0
+                        }
+                      }
+                    },
+                    "comparisonSettings": {
+                      "showValuesForComparison": false,
+                      "comparisonValuesLabel": "",
+                      "color": ""
+                    }
+                  },
+                  "decimals": 1,
+                  "units": "%"
                 }
               ],
               "alarmFilterConfig": {
@@ -110,9 +187,9 @@
               "deviceId": "fb2074c0-f197-11f1-9c60-69ef0c4fdb88",
               "dataKeys": [
                 {
-                  "name": "temperature",
+                  "name": "dht11_temperature",
                   "type": "timeseries",
-                  "label": "SW02 · Ngoài trời",
+                  "label": "SW02 · J4 · Nhiệt độ",
                   "color": "#2563EB",
                   "settings": {
                     "yAxisId": "default",
@@ -185,6 +262,83 @@
                   },
                   "decimals": 1,
                   "units": "°C"
+                },
+                {
+                  "name": "dht11_humidity",
+                  "type": "timeseries",
+                  "label": "SW02 · J4 · Độ ẩm",
+                  "color": "#c2410c",
+                  "settings": {
+                    "yAxisId": "default",
+                    "showInLegend": true,
+                    "dataHiddenByDefault": false,
+                    "type": "line",
+                    "lineSettings": {
+                      "showLine": true,
+                      "step": false,
+                      "stepType": "start",
+                      "smooth": false,
+                      "lineType": "solid",
+                      "lineWidth": 2,
+                      "showPoints": false,
+                      "showPointLabel": false,
+                      "pointLabelPosition": "top",
+                      "pointLabelFont": {
+                        "family": "Roboto",
+                        "size": 11,
+                        "sizeUnit": "px",
+                        "style": "normal",
+                        "weight": "400",
+                        "lineHeight": "1"
+                      },
+                      "pointLabelColor": "rgba(0, 0, 0, 0.76)",
+                      "enablePointLabelBackground": false,
+                      "pointLabelBackground": "rgba(255,255,255,0.56)",
+                      "pointShape": "emptyCircle",
+                      "pointSize": 4,
+                      "fillAreaSettings": {
+                        "type": "none",
+                        "opacity": 0.4,
+                        "gradient": {
+                          "start": 100,
+                          "end": 0
+                        }
+                      }
+                    },
+                    "barSettings": {
+                      "showBorder": false,
+                      "borderWidth": 2,
+                      "borderRadius": 0,
+                      "showLabel": false,
+                      "labelPosition": "top",
+                      "labelFont": {
+                        "family": "Roboto",
+                        "size": 11,
+                        "sizeUnit": "px",
+                        "style": "normal",
+                        "weight": "400",
+                        "lineHeight": "1"
+                      },
+                      "labelColor": "rgba(0, 0, 0, 0.76)",
+                      "enableLabelBackground": false,
+                      "labelBackground": "rgba(255,255,255,0.56)",
+                      "backgroundSettings": {
+                        "type": "none",
+                        "opacity": 0.4,
+                        "gradient": {
+                          "start": 100,
+                          "end": 0
+                        }
+                      }
+                    },
+                    "comparisonSettings": {
+                      "showValuesForComparison": false,
+                      "comparisonValuesLabel": "",
+                      "color": ""
+                    }
+                  },
+                  "decimals": 1,
+                  "units": "%"
                 }
               ],
               "alarmFilterConfig": {
@@ -465,7 +619,7 @@
             "tooltipHideZeroValues": null,
             "tooltipStackedShowTotal": false
           },
-          "title": "Nhiệt độ mô phỏng · 15 phút",
+          "title": "DHT11 ngoài trời · chỉ cập nhật khi có mẫu",
           "dropShadow": true,
           "enableFullscreen": true,
           "titleStyle": null,

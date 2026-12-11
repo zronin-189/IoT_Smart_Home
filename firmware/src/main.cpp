@@ -323,15 +323,28 @@ bool startEspNow() {
 
 void publishChildTelemetry(const Packet &packet) {
   if (!mqttConnected.load() || !mqtt) return;
+#ifdef SMART_HOME_TWO_OUTDOOR_SWITCHES
+  if ((packet.simulated & 0xfe) != 0x40 ||
+      !isfinite(packet.temperature) || !isfinite(packet.humidity)) return;
+  const char *topic = (packet.simulated & 1) ? "home/SW02/telemetry" : kChildTopic;
+  const char *simulated = "false";
+  const char *sensorFields = (packet.simulated & 1)
+      ? ",\"sensor_kind\":\"dht11\",\"sensor_port\":\"J4\""
+      : ",\"sensor_kind\":\"dht11\",\"sensor_port\":\"J3\"";
+#else
+  const char *topic = kChildTopic;
+  const char *simulated = "true";
+  const char *sensorFields = "";
+#endif
   const auto uptime = static_cast<unsigned long>(esp_timer_get_time() / 1000000);
   char payload[224];
   const int length = snprintf(payload, sizeof(payload),
       "{\"schema_version\":1,\"seq\":%lu,\"temperature\":%.1f,\"humidity\":%.1f,"
-      "\"power\":0,\"rssi\":%ld,\"uptime_s\":%lu,\"simulated\":true}",
+      "\"power\":0,\"rssi\":%ld,\"uptime_s\":%lu,\"simulated\":%s%s}",
       static_cast<unsigned long>(packet.sequence), packet.temperature, packet.humidity,
-      static_cast<long>(WiFi.RSSI()), uptime);
+      static_cast<long>(WiFi.RSSI()), uptime, simulated, sensorFields);
   if (length > 0 && static_cast<size_t>(length) < sizeof(payload))
-    esp_mqtt_client_enqueue(mqtt, kChildTopic, payload, length, 0, 0, true);
+    esp_mqtt_client_enqueue(mqtt, topic, payload, length, 0, 0, true);
 }
 
 void handleEspNow() {
@@ -420,7 +433,7 @@ void handleEspNow() {
       }
       char status[96];
       snprintf(status, sizeof(status), "{\"online\":%s,\"module_kind\":\"%s\"}",
-               available ? "true" : "false", name);
+               (available || kind == ModuleKind::Dht11) ? "true" : "false", name);
       Serial.printf("PORT_RX J%u module=%s opto=%u mqtt=%u\n", second ? 4 : 3, name, packet.switchState, mqttConnected.load());
       publishControl(second ? kSecondChannelStatusTopic : kChildStatusTopic, status, true);
       if (available)

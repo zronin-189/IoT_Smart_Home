@@ -30,3 +30,17 @@ App vận hành nhận lệnh qua serial USB ở 115200, kết thúc bằng xu�
 - `WIFI STATUS`: xem chế độ và hotspot đã lưu hay chưa. Không in SSID hoặc mật khẩu.
 
 Chế độ chọn được giữ qua reboot. Khi gửi lệnh chọn, đợi phản hồi `WIFI_PROFILE_OK HOTSPOT` hoặc `WIFI_PROFILE_OK AUTO`.
+
+## Build ba sketch vận hành từ bản clone
+
+Dùng Arduino CLI với ESP32 core `esp32:esp32` 3.3.8. Cài các thư viện ArduinoJson 7.4.3, PubSubClient 2.8, DHT sensor library for ESPx 1.19 (header `DHTesp.h`), Adafruit GFX Library 1.13.0, Adafruit SH110X 2.1.15 và Adafruit BusIO 1.17.4. Có thể cài qua Library Manager. Đặt mật khẩu AP trong file local của S3 theo hướng dẫn trên.
+
+Từ thư mục gốc repo:
+
+```bash
+bash firmware/arduino/build.sh s3
+bash firmware/arduino/build.sh esp32
+bash firmware/arduino/build.sh outdoor
+```
+
+Nếu thay board S3, đặt `SMARTHOME_PARENT_MAC` trong bản build Outdoor theo MAC Wi-Fi STA của S3 mới.

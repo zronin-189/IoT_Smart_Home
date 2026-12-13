@@ -1,5 +1,11 @@
 # Tiến độ Smart Home IoT
 
+## 2026-12-13 — Dọn workspace sau nghiệm thu
+
+- `[verified: filesystem]` Chuyển năm thư mục cũ hoặc cache vào `.agent-tmp/quarantine/2026-12-13-legacy/`, giữ nguyên cấu trúc đường dẫn. Danh sách khôi phục ở `RESTORE-PATHS.txt`. Khi cần, chuyển mục tương ứng về đường dẫn đã ghi sau khi kiểm tra đích chưa tồn tại.
+- `[verified: source + bash -n]` `firmware/arduino/build.sh` trỏ ba vai trò vận hành sang `Combined/S3`, `Combined/Indoor` và `Combined/Outdoor`. Target `s3-wifi` vẫn trỏ sketch provision. Script dùng bộ thư viện build local khi có.
+- `[verified: Arduino CLI]` Chạy `bash firmware/arduino/build.sh` lần lượt với `s3`, `esp32` và `outdoor`. Cả ba bản vận hành build thành công.
+
 ## 2026-12-13 — Chốt firmware và giao diện S3
 
 - `[verified: Arduino CLI + esptool]` Nút web dùng Opto cho chữ và màu, giữ cơ chế chờ ACK và gửi lệnh đảo ngõ ra theo trạng thái điều khiển. Build S3 đạt. Đã sao lưu app cũ, nạp riêng app0 và xác minh hash, giữ NVS.

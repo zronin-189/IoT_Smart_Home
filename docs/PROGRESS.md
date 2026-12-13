@@ -1,5 +1,11 @@
 # Tiến độ Smart Home IoT
 
+## 2026-12-13 — Chốt firmware và giao diện S3
+
+- `[verified: Arduino CLI + esptool]` Nút web dùng Opto cho chữ và màu, giữ cơ chế chờ ACK và gửi lệnh đảo ngõ ra theo trạng thái điều khiển. Build S3 đạt. Đã sao lưu app cũ, nạp riêng app0 và xác minh hash, giữ NVS.
+- `[verified: live S3 API + HTML]` S3 kết nối Wi-Fi/MQTT, gateway ready, AP tắt và nhận NODE_2 trên kênh 6. HTML từ firmware đang chạy ánh xạ Opto bật sang nút xanh ĐANG BẬT và Opto tắt sang nút xám ĐANG TẮT.
+- `[unverified]` Chưa quan sát một lượt gạt công tắc cơ sau lần nạp cuối. Vòng tắt/bật hotspot và dữ liệu Outdoor tới ThingsBoard đã nghiệm thu với bản trước chỉnh nhãn.
+
 ## 2026-12-13 — Outdoor tự nối lại sau khi chuyển chế độ
 
 - `[verified: serial + S3 API]` Firmware Outdoor cũ chỉ dò kênh khi boot. Sau khi bật lại hotspot, Outdoor khởi động ở kênh 1, còn S3 ở kênh 6.

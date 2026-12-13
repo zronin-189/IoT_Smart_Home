@@ -508,21 +508,22 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
       const portName = portLabel(p.port);
       if (p.mod === 'LIGHT' || p.mod === 'FAN') {
         const isLight = p.mod === 'LIGHT';
-        const isOn = p.opto === 1;
+        const loadOn = p.opto === 1;
+        const nextCommand = p.cmd === 1 ? 0 : 1;
         const pending = p.web_command === 'waiting' || sending.has(nodeName + ':' + p.port);
-        const optoText = p.opto === 1 ? '⚡ Có điện tải' : '🔌 Ngắt tải';
+        const optoText = loadOn ? '⚡ Có điện tải' : '🔌 Ngắt tải';
         const cardClass = isLight ? 'light' : 'fan';
         const title = isLight ? `💡 Cổng ${portName} — Công tắc đèn` : `🌀 Cổng ${portName} — Công tắc quạt`;
 
         return `<div class="mod-card ${cardClass}">
           <div class="mod-info">
             <h4>${title}</h4>
-            <p>Opto phản hồi: <b>${optoText}</b></p>
+            <p>Tải thực tế (Opto): <b>${optoText}</b></p>
             <p role="status">${pending ? commandMessages.waiting : (commandMessages[p.web_command] || '')}</p>
           </div>
-          <button class="btn ${isOn ? 'btn-on' : 'btn-off'}"
-                  ${pending ? 'disabled' : ''} onclick="toggleSwitch('${nodeName}', ${p.port}, ${isOn ? 0 : 1}, this)">
-            ${isOn ? 'ĐANG BẬT' : 'ĐANG TẮT'}
+          <button class="btn ${loadOn ? 'btn-on' : 'btn-off'}"
+                  ${pending ? 'disabled' : ''} onclick="toggleSwitch('${nodeName}', ${p.port}, ${nextCommand}, this)">
+            ${pending ? commandMessages.waiting : (loadOn ? 'ĐANG BẬT' : 'ĐANG TẮT')}
           </button>
         </div>`;
       }

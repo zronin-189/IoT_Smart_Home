@@ -9,6 +9,15 @@ namespace network_config {
 constexpr size_t kMaxPayload = 768;
 constexpr char kNamespace[] = "smarthome";
 constexpr char kKey[] = "network_v1";
+constexpr char kHotspotKey[] = "wifi_alt_v1";
+constexpr char kLastWifiKey[] = "wifi_last_v1";
+constexpr char kWifiTestKey[] = "wifi_test_v1";
+
+struct WifiProfile {
+  char ssid[33] = {};
+  char password[65] = {};
+  char host[128] = {};
+};
 
 struct Config {
   char ssid[33] = {};
@@ -57,5 +66,16 @@ inline bool load(Config &config) {
   return length && length <= kMaxPayload &&
          preferences.getBytes(kKey, payload, length) == length &&
          parse(payload, length, config);
+}
+
+inline bool loadHotspot(WifiProfile &profile) {
+  Preferences preferences;
+  if (!preferences.begin(kNamespace, true) ||
+      preferences.getBytesLength(kHotspotKey) != sizeof(profile) ||
+      preferences.getBytes(kHotspotKey, &profile, sizeof(profile)) != sizeof(profile)) return false;
+  return profile.ssid[0] && profile.host[0] &&
+         memchr(profile.ssid, 0, sizeof(profile.ssid)) &&
+         memchr(profile.password, 0, sizeof(profile.password)) &&
+         memchr(profile.host, 0, sizeof(profile.host));
 }
 }  // namespace network_config

@@ -474,11 +474,26 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
       if (data) renderDhtCharts(data);
     });
 
-    async function toggleSwitch(node, port, newState) {
+    const sending = new Set();
+    const commandMessages = {waiting:'Đang chờ xác nhận…', confirmed:'Opto đã xác nhận',
+      mismatch:'Board đã nhận lệnh · Opto chưa đổi', timeout:'Chưa nhận xác nhận'};
+
+    async function toggleSwitch(node, port, newState, button) {
+      const key = node + ':' + port;
+      if (sending.has(key)) return;
+      sending.add(key);
+      button.disabled = true;
+      button.textContent = commandMessages.waiting;
       try {
-        await fetch(`/cmd?node=${encodeURIComponent(node)}&port=${port}&state=${newState}`);
-        setTimeout(fetchStatus, 150);
-      } catch (e) { console.error(e); }
+        const response = await fetch(`/cmd?node=${encodeURIComponent(node)}&port=${port}&state=${newState}`);
+        if (!response.ok && response.status !== 409) throw new Error('Command rejected');
+        await fetchStatus();
+      } catch (e) {
+        button.textContent = 'Không gửi được lệnh';
+        button.disabled = false;
+      } finally {
+        sending.delete(key);
+      }
     }
 
     async function fullSyncNow() {
@@ -493,7 +508,8 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
       const portName = portLabel(p.port);
       if (p.mod === 'LIGHT' || p.mod === 'FAN') {
         const isLight = p.mod === 'LIGHT';
-        const isOn = p.cmd === 1;
+        const isOn = p.opto === 1;
+        const pending = p.web_command === 'waiting' || sending.has(nodeName + ':' + p.port);
         const optoText = p.opto === 1 ? '⚡ Có điện tải' : '🔌 Ngắt tải';
         const cardClass = isLight ? 'light' : 'fan';
         const title = isLight ? `💡 Cổng ${portName} — Công tắc đèn` : `🌀 Cổng ${portName} — Công tắc quạt`;
@@ -502,9 +518,10 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
           <div class="mod-info">
             <h4>${title}</h4>
             <p>Opto phản hồi: <b>${optoText}</b></p>
+            <p role="status">${pending ? commandMessages.waiting : (commandMessages[p.web_command] || '')}</p>
           </div>
           <button class="btn ${isOn ? 'btn-on' : 'btn-off'}"
-                  onclick="toggleSwitch('${nodeName}', ${p.port}, ${isOn ? 0 : 1})">
+                  ${pending ? 'disabled' : ''} onclick="toggleSwitch('${nodeName}', ${p.port}, ${isOn ? 0 : 1}, this)">
             ${isOn ? 'ĐANG BẬT' : 'ĐANG TẮT'}
           </button>
         </div>`;
@@ -572,7 +589,7 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
     }
 
     fetchStatus();
-    setInterval(() => fetchStatus(false), 2000);
+    setInterval(() => fetchStatus(false), 750);
 
     setInterval(() => {
       secLeft--;
@@ -589,6 +606,36 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
 
 // ================= 8. NHẬN DỮ LIỆU ESP-NOW TỪ CÁC BOARD CON =================
 static std::atomic<bool> outdoorUpdatePending{false};
+
+struct WebCommand {
+  std::atomic<uint32_t> expected{0};
+  std::atomic<uint32_t> reply{0};
+  uint32_t id = 0;
+  uint32_t startedAt = 0;
+  int desired = 0;
+};
+
+WebCommand webCommands[3][2];
+uint32_t webSequence = 0;
+
+int webBoard(const String &name) {
+  if (name == "MASTER") return 0;
+  if (name == "NODE_1") return 1;
+  if (name == "NODE_2") return 2;
+  return -1;
+}
+
+const char *webCommandStatus(WebCommand &command) {
+  if (!command.id) return "";
+  const uint32_t reply = command.reply.load();
+  if (reply / 2 == command.id) {
+    return int(reply % 2) == command.desired ? "confirmed" : "mismatch";
+  }
+  if (millis() - command.startedAt < 4000) return "waiting";
+  command.expected.store(0);
+  return "timeout";
+}
+
 
 #if ESP_ARDUINO_VERSION >= ESP_ARDUINO_VERSION_VAL(3, 0, 0)
 void onDataRecv(const esp_now_recv_info_t *info, const uint8_t *incomingData, int len) {
@@ -613,7 +660,17 @@ void onDataRecv(const uint8_t *mac, const uint8_t *incomingData, int len) {
       String mod = p["mod"].as<String>();
       nodes[idx].ports[pIdx].mod = mod;
       if (mod != "DHT11") nodes[idx].ports[pIdx].hasDhtSample = false;
-      if (p["request_id"].is<const char*>()) {
+      const char *request = p["request_id"] | "";
+      const int board = webBoard(nodeName);
+      if (board > 0 && request[0] == 'w' && (mod == "LIGHT" || mod == "FAN")) {
+        auto &command = webCommands[board][pIdx];
+        const uint32_t id = command.expected.load();
+        char expected[16];
+        snprintf(expected, sizeof(expected), "w%lu", static_cast<unsigned long>(id));
+        if (id && strcmp(request, expected) == 0) {
+          command.reply.store(id * 2 + ((p["opto"] | 0) == 1));
+        }
+      } else if (request[0] && request[0] != 'w') {
         nodes[idx].ports[pIdx].requestId = p["request_id"].as<String>();
       }
 
@@ -801,6 +858,8 @@ void handleApiStatus() {
 
     for (int p = 0; p < 2; p++) {
       JsonObject pObj = arrPorts.add<JsonObject>();
+      const int board = webBoard(nodes[i].name);
+      if (board > 0) pObj["web_command"] = webCommandStatus(webCommands[board][p]);
       pObj["port"] = p + 1;
       pObj["mod"] = nodes[i].ports[p].mod;
       pObj["cmd"] = nodes[i].ports[p].cmd;
@@ -820,22 +879,55 @@ void handleApiStatus() {
 }
 
 void handleWebCmd() {
-  if (server.hasArg("node") && server.hasArg("port") && server.hasArg("state")) {
-    String node = server.arg("node");
-    int port = server.arg("port").toInt();
-    int state = server.arg("state").toInt();
-
-    if ((port == 1 || port == 2) && (state == 0 || state == 1)) {
-      executeCommand(node, port, state);
-      if (!node.equalsIgnoreCase("MASTER")) {
-        int idx = getOrAddNode(node);
-        if (idx != -1) nodes[idx].ports[port - 1].cmd = state;
-      }
-      server.send(200, "text/plain", "OK");
+  const String node = server.arg("node");
+  const String portArg = server.arg("port");
+  const String stateArg = server.arg("state");
+  const int board = webBoard(node);
+  if (board < 0 || (portArg != "1" && portArg != "2") ||
+      (stateArg != "0" && stateArg != "1")) {
+    server.send(400, "text/plain", "Bad Request");
+    return;
+  }
+  const int port = portArg.toInt() - 1;
+  const int state = stateArg.toInt();
+  if (board == 0) {
+    if (localPorts[port].currentType != MOD_SWITCH_LIGHT &&
+        localPorts[port].currentType != MOD_SWITCH_FAN) {
+      server.send(422, "text/plain", "Module is not a switch");
       return;
     }
+    executeCommand(node, port + 1, state);
+    server.send(200, "text/plain", "OK");
+    return;
   }
-  server.send(400, "text/plain", "Bad Request");
+
+  auto &command = webCommands[board][port];
+  if (strcmp(webCommandStatus(command), "waiting") == 0) {
+    server.send(409, "text/plain", "Command pending");
+    return;
+  }
+  bool available = false;
+  for (int i = 0; i < nodeCount; ++i) {
+    if (nodes[i].name != node || !outdoorIsOnline(i)) continue;
+    const String &mod = nodes[i].ports[port].mod;
+    available = mod == "LIGHT" || mod == "FAN";
+    break;
+  }
+  if (!available) {
+    server.send(422, "text/plain", "Switch unavailable");
+    return;
+  }
+
+  if (++webSequence > 0x7fffffffU) webSequence = 1;
+  command.id = webSequence;
+  command.desired = state;
+  command.startedAt = millis();
+  command.reply.store(0);
+  command.expected.store(command.id);
+  char request[16];
+  snprintf(request, sizeof(request), "w%lu", static_cast<unsigned long>(command.id));
+  executeCommand(node, port + 1, state, request);
+  server.send(202, "text/plain", "Command pending");
 }
 
 bool startLocalAp() {

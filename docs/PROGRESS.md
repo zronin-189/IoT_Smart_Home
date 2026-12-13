@@ -1,5 +1,12 @@
 # Tiến độ Smart Home IoT
 
+## 2026-12-13 — Outdoor tự nối lại sau khi chuyển chế độ
+
+- `[verified: serial + S3 API]` Firmware Outdoor cũ chỉ dò kênh khi boot. Sau khi bật lại hotspot, Outdoor khởi động ở kênh 1, còn S3 ở kênh 6.
+- `[verified: source + Arduino CLI + esptool]` Outdoor gửi telemetry tới MAC S3 và tự dò lại kênh khi gửi thất bại. Thay S3 thì cập nhật `SMARTHOME_PARENT_MAC` khi build. S3 đối chiếu ACK theo `request_id` và chặn lệnh web trùng cổng trong lúc chờ. Hai sketch đã build và nạp riêng app0, hash khớp.
+- `[verified: user test + Node-RED + ThingsBoard]` Outdoor J3 điều khiển được từ web AP trong lúc tắt hotspot. Sau khi bật hotspot lại mà không reset Outdoor, Node-RED nhận lại công tắc quạt J3 và Opto Tắt. ThingsBoard lưu mẫu `base_outdoor` lúc 20:31:51, `online=true`, `module_type=fan_switch`, trạng thái lệnh và Opto đều Tắt.
+- `[unverified]` Chưa đếm lệnh trùng qua log hoặc đo độ trễ ACK/Opto.
+
 ## Kết quả cuối OTA SW02
 
 - S3 relay nhận phản hồi boot phiên bản/slot từ SW02 qua MQTT và ESP-NOW. Bài test từ laptop trên hai board thật xác nhận “Cập nhật thành công · sw02_result_live · app0”, sau đó truyền probe và nhận “Đã quay về bản cũ · sw02_result_live · app0”. Điều khiển SW02 qua MQTT sau rollback đều khớp ACK/state.

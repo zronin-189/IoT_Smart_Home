@@ -25,7 +25,10 @@ if (typeof msg.topic === 'string' && msg.topic.startsWith('ota-demo/')) {
             }
         }]);
     };
-    const publish = board => adapter?.reportOtaDemo?.(board);
+    const publish = board => {
+        if (adapter?.otaDemoApiVersion === 1) return adapter.reportOtaDemo?.(board);
+        if (board.id === 'INDOOR_S3') return adapter?.reportOtaDemo?.(board.current, board.cloud || 'Chưa kiểm tra');
+    };
     const boardId = msg.payload?.board;
     const board = state.boards.find(item => item.id === boardId);
 

@@ -11,12 +11,11 @@ const prefix = 's3-ota-demo';
 if (kind === 'node-red') {
     const router = data.find(node => node.id === 'thingsboard-publish');
     const home = data.find(node => node.id === 'telemetry-page');
-    const deviceGroup = data.find(node => ['indoor-s3-group', 'device-group'].includes(node.id) && node.page === home?.id);
     const legacyOtaPage = data.find(node => node.type === 'ui-page' && node.ui === home?.ui && node.path === '/ota');
     const sampleGroup = data.find(node => node.type === 'ui-group' && node.page === home?.id);
     const sampleTemplate = data.find(node => node.type === 'ui-template');
     const sampleTick = data.find(node => node.id === 'schedule-tick');
-    if (!home || !deviceGroup || !sampleGroup || !sampleTemplate || !sampleTick || router?.outputs !== 8 ||
+    if (!home || !sampleGroup || !sampleTemplate || !sampleTick || router?.outputs !== 8 ||
         !Array.isArray(router.wires) || router.wires.length !== 8 || router.func.includes('ota-demo/check') ||
         data.some(node => node.id?.startsWith(prefix) ||
             (node.type === 'ui-page' && node.ui === home.ui && node.path === '/ota' && node.id !== 'ota-page'))) {
@@ -30,6 +29,7 @@ if (kind === 'node-red') {
     const page = prefix + '-page';
     const group = prefix + '-group';
     const panel = prefix + '-panel';
+    const navGroup = 'ota-demo-nav-group';
     const z = router.z;
     router.func = fs.readFileSync(join(__dirname, 'controller.js'), 'utf8') + '\n' + router.func;
     router.outputs = 9;
@@ -42,9 +42,11 @@ if (kind === 'node-red') {
         { ...sampleTemplate, id: panel, z, group, name: 'OTA S3 · Mô phỏng', order: 1, width: '12', height: '0',
             className: '', head: '', format: fs.readFileSync(join(__dirname, 'panel.html'), 'utf8'),
             x: 710, y: 620, wires: [[router.id]] },
-        { ...sampleTemplate, id: 'ota-demo-device-nav', z, group: deviceGroup.id,
+        { ...sampleGroup, id: navGroup, page: home.id, name: 'Điều hướng', width: '12', height: '1',
+            order: 0, showTitle: false, visible: true, disabled: false },
+        { ...sampleTemplate, id: 'ota-demo-device-nav', z, group: navGroup,
             name: 'Mở demo OTA', order: 0, width: '12', height: '1', className: '', head: '',
-            format: '<template><div class="device-ota-nav"><a href="/dashboard/ota">Mở demo OTA cho ba board →</a></div></template><style>.device-ota-nav{padding:8px 16px}.device-ota-nav a{color:#0f766e;font-weight:600;text-decoration:none}</style>',
+            format: '<template><div class="device-ota-nav"><a href="/dashboard/ota">Mở demo OTA cho 3 board →</a></div></template><style>.device-ota-nav{padding:8px 0}.device-ota-nav a{display:inline-flex;align-items:center;gap:8px;border-radius:9px;background:#0f766e;color:white;font-weight:600;padding:10px 16px;text-decoration:none}.device-ota-nav a:hover{background:#115e59}</style>',
             x: 710, y: 700, wires: [] },
         { ...sampleTick, id: prefix + '-tick', z, name: 'OTA demo status', repeat: '5',
             topic: 'ota-demo/tick', x: 170, y: 620, wires: [[router.id]] }

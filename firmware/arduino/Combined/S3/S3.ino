@@ -11,6 +11,10 @@
 #include "../common/slot_mqtt.h"
 #include "../common/wifi_profiles.h"
 
+constexpr char kFirmwareVersion[] = "v1.0.2";
+constexpr char kOtaDemoMode[] = "status-only";
+constexpr char kOtaDemoTransport[] = "wifi";
+
 // ================= 1. CẤU HÌNH WI-FI NHÀ & WI-FI DỰ PHÒNG (AP) =================
 #define AP_WIFI_SSID        "SmartHome_Master"
 #include "secrets.local.h"
@@ -82,6 +86,9 @@ struct PortData {
 
 struct NodeData {
   String name = "";
+  String firmwareVersion = "unknown";
+  String otaDemoMode = "status-only";
+  String otaDemoTransport = "espnow-via-s3";
   unsigned long lastSeen = 0;
   PortData ports[2];
 };
@@ -652,6 +659,9 @@ void onDataRecv(const uint8_t *mac, const uint8_t *incomingData, int len) {
     if (idx == -1) return;
 
     nodes[idx].lastSeen = millis();
+    nodes[idx].firmwareVersion = doc["fw_id"] == 102 ? "v1.0.2" : "unknown";
+    nodes[idx].otaDemoMode = "status-only";
+    nodes[idx].otaDemoTransport = "espnow-via-s3";
     JsonArray ports = doc["ports"].as<JsonArray>();
 
     for (JsonObject p : ports) {
@@ -777,6 +787,11 @@ void publishMqttSnapshot() {
   const int nodeIndex = getOrAddNode("NODE_2");
   const bool childOnline = outdoorIsOnline(nodeIndex);
   if (nodeIndex < 0) return;
+  const NodeData &outdoor = nodes[nodeIndex];
+  mqttRuntime.setSlotFirmwareInfo(2, outdoor.firmwareVersion.c_str(),
+      outdoor.otaDemoMode.c_str(), outdoor.otaDemoTransport.c_str());
+  mqttRuntime.setSlotFirmwareInfo(3, outdoor.firmwareVersion.c_str(),
+      outdoor.otaDemoMode.c_str(), outdoor.otaDemoTransport.c_str());
   for (uint8_t i = 0; i < 2; ++i) {
     auto &p = nodes[nodeIndex].ports[i];
     const bool isSwitch = p.mod == "LIGHT" || p.mod == "FAN";
@@ -1095,8 +1110,12 @@ void setup() {
   esp_now_add_peer(&peerInfo);
 
   mqttRuntime.begin("INDOOR_S3", "INDOOR_S3_J3", "INDOOR_S3_J4", handleMqttCommand);
-  mqttRuntime.addSlot("OUTDOOR_ESP32_J3", "OUTDOOR_ESP32", "J3");
-  mqttRuntime.addSlot("OUTDOOR_ESP32_J4", "OUTDOOR_ESP32", "J4");
+  mqttRuntime.setSlotFirmwareInfo(0, kFirmwareVersion, kOtaDemoMode, kOtaDemoTransport);
+  mqttRuntime.setSlotFirmwareInfo(1, kFirmwareVersion, kOtaDemoMode, kOtaDemoTransport);
+  mqttRuntime.addSlot("OUTDOOR_ESP32_J3", "OUTDOOR_ESP32", "J3",
+      "v1.0.2", kOtaDemoMode, "espnow-via-s3");
+  mqttRuntime.addSlot("OUTDOOR_ESP32_J4", "OUTDOOR_ESP32", "J4",
+      "v1.0.2", kOtaDemoMode, "espnow-via-s3");
 
   // 4. Khởi động Web Server
   server.on("/", handleRoot);

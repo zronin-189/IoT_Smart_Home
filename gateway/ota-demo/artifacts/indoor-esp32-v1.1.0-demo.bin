@@ -1,0 +1,5 @@
+SMARTHOME OTA DEMO FIXTURE
+NOT FIRMWARE - DO NOT FLASH
+board=INDOOR_ESP32
+device=base_indoor
+version=v1.1.0

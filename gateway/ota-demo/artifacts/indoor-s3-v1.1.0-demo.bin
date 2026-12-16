@@ -1,0 +1,5 @@
+SMARTHOME OTA DEMO FIXTURE
+NOT FIRMWARE - DO NOT FLASH
+board=INDOOR_S3
+device=S3_indoor
+version=v1.1.0

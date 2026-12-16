@@ -12,6 +12,9 @@
 
 // Kênh Wi-Fi phải trùng với kênh của Board chủ ESP32-S3 (mặc định kênh 1)
 #define ESPNOW_CHANNEL  1
+constexpr char kFirmwareVersion[] = "v1.0.2";
+constexpr char kOtaDemoMode[] = "status-only";
+constexpr char kOtaDemoTransport[] = "wifi";
 
 uint8_t broadcastAddress[] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
 
@@ -329,6 +332,8 @@ void setup() {
   esp_now_add_peer(&peerInfo);
 
   mqttRuntime.begin("INDOOR_ESP32", "INDOOR_ESP32_J3", "INDOOR_ESP32_J4", handleMqttCommand);
+  mqttRuntime.setSlotFirmwareInfo(0, kFirmwareVersion, kOtaDemoMode, kOtaDemoTransport);
+  mqttRuntime.setSlotFirmwareInfo(1, kFirmwareVersion, kOtaDemoMode, kOtaDemoTransport);
   Serial.printf("ROLE %s WiFi=%u ESP_NOW_CHANNEL=%u\n", NODE_NAME,
       WiFi.status() == WL_CONNECTED, espNowChannel);
 

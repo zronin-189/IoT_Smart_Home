@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "version": "v1.1.0",
+  "simulation": true,
+  "description": "Three non-flashable OTA demo fixtures. No firmware is downloaded or installed.",
+  "targets": [
+    {
+      "board": "INDOOR_S3",
+      "device": "S3_indoor",
+      "filename": "indoor-s3-v1.1.0-demo.bin",
+      "file": "artifacts/indoor-s3-v1.1.0-demo.bin",
+      "size": 103,
+      "sha256": "d48e99e7351e6dadf49948742fd4575e1d06338634896dd2ba4d967253a054f9",
+      "simulation": true
+    },
+    {
+      "board": "INDOOR_ESP32",
+      "device": "base_indoor",
+      "filename": "indoor-esp32-v1.1.0-demo.bin",
+      "file": "artifacts/indoor-esp32-v1.1.0-demo.bin",
+      "size": 108,
+      "sha256": "d5b3e0f7f8702d234c21e7741f2b265d6d8e31c16f11a7d8d43e4e38b258c11e",
+      "simulation": true
+    },
+    {
+      "board": "OUTDOOR_ESP32",
+      "device": "base_outdoor",
+      "filename": "outdoor-esp32-v1.1.0-demo.bin",
+      "file": "artifacts/outdoor-esp32-v1.1.0-demo.bin",
+      "size": 110,
+      "sha256": "92886e553bd69363f9c0905c3fc06232dfcd457952f4a44e2a1166b51e519c91",
+      "simulation": true
+    }
+  ]
+}

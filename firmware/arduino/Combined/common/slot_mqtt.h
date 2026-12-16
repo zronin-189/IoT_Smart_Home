@@ -16,6 +16,9 @@ class Runtime {
     char moduleId[32] = {};
     char boardId[24] = {};
     char port[4] = {};
+    char firmwareVersion[16] = "v1.0.2";
+    char otaDemoMode[16] = "status-only";
+    char otaDemoTransport[24] = "wifi";
   };
   static constexpr uint8_t kMaxSlots = 6;
 
@@ -35,13 +38,27 @@ class Runtime {
     return true;
   }
 
-  bool addSlot(const char *moduleId, const char *boardId, const char *port) {
+  bool addSlot(const char *moduleId, const char *boardId, const char *port,
+               const char *firmwareVersion = "v1.0.2",
+               const char *otaDemoMode = "status-only",
+               const char *otaDemoTransport = "wifi") {
     if (slotCount_ >= kMaxSlots || !moduleId || !boardId || !port) return false;
     Slot &slot = slots_[slotCount_++];
     strlcpy(slot.moduleId, moduleId, sizeof(slot.moduleId));
     strlcpy(slot.boardId, boardId, sizeof(slot.boardId));
     strlcpy(slot.port, port, sizeof(slot.port));
+    strlcpy(slot.firmwareVersion, firmwareVersion, sizeof(slot.firmwareVersion));
+    strlcpy(slot.otaDemoMode, otaDemoMode, sizeof(slot.otaDemoMode));
+    strlcpy(slot.otaDemoTransport, otaDemoTransport, sizeof(slot.otaDemoTransport));
     return true;
+  }
+
+  void setSlotFirmwareInfo(uint8_t i, const char *version, const char *mode,
+                           const char *transport) {
+    if (i >= slotCount_) return;
+    strlcpy(slots_[i].firmwareVersion, version, sizeof(slots_[i].firmwareVersion));
+    strlcpy(slots_[i].otaDemoMode, mode, sizeof(slots_[i].otaDemoMode));
+    strlcpy(slots_[i].otaDemoTransport, transport, sizeof(slots_[i].otaDemoTransport));
   }
 
   void setHost(const char *host) {
@@ -130,7 +147,9 @@ class Runtime {
     status["port"] = slots_[i].port;
     status["module_kind"] = normalizedKind;
     if (strcmp(kind, normalizedKind) != 0) status["module_type"] = kind;
-    status["firmware_version"] = "combined-0.1";
+    status["firmware_version"] = slots_[i].firmwareVersion;
+    status["ota_demo_mode"] = slots_[i].otaDemoMode;
+    status["ota_demo_transport"] = slots_[i].otaDemoTransport;
     status["uptime_s"] = millis() / 1000;
     status["rssi"] = WiFi.status() == WL_CONNECTED ? WiFi.RSSI() : 0;
     publishJson(i, "status", status, true);
@@ -151,6 +170,9 @@ class Runtime {
     telemetry["module_kind"] = normalizedKind;
     if (strcmp(kind, normalizedKind) != 0) telemetry["module_type"] = kind;
     telemetry["simulated"] = false;
+    telemetry["firmware_version"] = slots_[i].firmwareVersion;
+    telemetry["ota_demo_mode"] = slots_[i].otaDemoMode;
+    telemetry["ota_demo_transport"] = slots_[i].otaDemoTransport;
     telemetry["seq"] = sequence;
     telemetry["uptime_s"] = millis() / 1000;
     telemetry["rssi"] = WiFi.status() == WL_CONNECTED ? WiFi.RSSI() : 0;
@@ -221,7 +243,9 @@ class Runtime {
     info["board_id"] = slots_[i].boardId;
     info["module_id"] = slots_[i].moduleId;
     info["port"] = slots_[i].port;
-    info["firmware_version"] = "combined-0.1";
+    info["firmware_version"] = slots_[i].firmwareVersion;
+    info["ota_demo_mode"] = slots_[i].otaDemoMode;
+    info["ota_demo_transport"] = slots_[i].otaDemoTransport;
     publishJson(i, "info", info, true);
   }
 

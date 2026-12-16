@@ -17,6 +17,8 @@
 #ifndef SMARTHOME_PARENT_MAC
 #define SMARTHOME_PARENT_MAC {0x7c, 0x4f, 0xad, 0x22, 0x23, 0x28}
 #endif
+constexpr char kFirmwareVersion[] = "v1.0.2";
+constexpr uint16_t kFirmwareVersionId = 102;
 const uint8_t parentAddress[] = SMARTHOME_PARENT_MAC;
 std::atomic<int> sendResult{0};  // 0: pending, 1: success, -1: failure
 bool sendInFlight = false;
@@ -133,6 +135,7 @@ void sendStatusToMaster() {
   JsonDocument doc;
   doc["type"] = "telemetry";
   doc["name"] = NODE_NAME;
+  doc["fw_id"] = kFirmwareVersionId;
   JsonArray arr = doc["ports"].to<JsonArray>();
 
   for (int i = 0; i < 2; i++) {

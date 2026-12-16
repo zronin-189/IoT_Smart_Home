@@ -3,6 +3,11 @@ const path = require('node:path');
 
 const TOKEN_FILE = path.join(__dirname, 'mqtt', 'thingsboard.token');
 const RPC_TOPIC = 'v1/gateway/rpc';
+const OTA_DEMO_DEVICES = Object.freeze({
+    INDOOR_S3: 'S3_indoor',
+    INDOOR_ESP32: 'base_indoor',
+    OUTDOOR_ESP32: 'base_outdoor',
+});
 const { DEVICE, devices: registry } = require('./switch-control');
 
 function createAdapter(token, status, connect, command, startSw02Ota = null) {
@@ -98,8 +103,8 @@ function createAdapter(token, status, connect, command, startSw02Ota = null) {
         publish(id, { ts: Date.now(), values: { switch_state: value } });
     }
 
-    function announce(id, sample) {
-        if (!client.connected || !online.has(id)) return;
+    function announce(id, sample, demo = false) {
+        if (!client.connected || (!demo && !online.has(id))) return;
         const entry = devices.get(id);
         if (entry?.ready) {
             if (sample) publish(id, sample);
@@ -111,7 +116,7 @@ function createAdapter(token, status, connect, command, startSw02Ota = null) {
         }
         const pending = { ready: false, sample };
         devices.set(id, pending);
-        client.publish('v1/gateway/connect', JSON.stringify({ device: id, type: registry.get(id) }),
+        client.publish('v1/gateway/connect', JSON.stringify({ device: id, type: registry.get(id) || 'smart_switch' }),
             { qos: 1 }, error => {
                 if (devices.get(id) !== pending) return;
                 if (error || !client.connected) {
@@ -126,6 +131,33 @@ function createAdapter(token, status, connect, command, startSw02Ota = null) {
     }
 
     return {
+        async checkOtaDemo() {
+            const url = 'https://raw.githubusercontent.com/zronin-189/IoT_Smart_Home/dev/gateway/ota-demo/version.json';
+            const response = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(8000) });
+            if (!response.ok) throw new Error('OTA demo manifest unavailable');
+            return response.json();
+        },
+        reportOtaDemo(board) {
+            const id = OTA_DEMO_DEVICES[board?.id];
+            if (!id || board.device !== id || !/^v\d+\.\d+\.\d+$/.test(board.current || '') ||
+                !['Wi-Fi', 'ESP-NOW qua S3'].includes(board.transport)) return;
+            if (!client.connected) return;
+            const cloud = board.cloud || 'Chưa kiểm tra';
+            const entry = devices.get(id);
+            if (entry?.ready && entry.otaDemoCurrent === board.current && entry.otaDemoCloud === cloud) return;
+            announce(id, { ts: Date.now(), values: {
+                ota_demo_current_version: board.current,
+                ota_demo_cloud_version: cloud,
+                ota_demo_mode: 'status-only',
+                ota_demo_transport: board.transport
+            } }, true);
+            const registered = devices.get(id);
+            if (registered?.ready) {
+                registered.otaDemoCurrent = board.current;
+                registered.otaDemoCloud = cloud;
+            }
+        },
+        isReady() { return client.connected; },
         presence(id, active) {
             if (!registry.has(id)) return;
             if (active) {

@@ -15,6 +15,9 @@ if (typeof msg.topic === 'string' && msg.topic.startsWith('ota-demo/')) {
             cloud: '', file: '', busy: false, status: ''
         }))
     };
+    state.manifestLoaded = state.manifestLoaded === true;
+    state.manifestAttempted = state.manifestAttempted === true;
+    state.manifestBusy = state.manifestBusy === true;
     const show = () => {
         context.set('otaDemo', state);
         node.send([null, null, null, null, null, null, null, null, {
@@ -29,35 +32,63 @@ if (typeof msg.topic === 'string' && msg.topic.startsWith('ota-demo/')) {
         if (adapter?.otaDemoApiVersion === 1) return adapter.reportOtaDemo?.(board);
         if (board.id === 'INDOOR_S3') return adapter?.reportOtaDemo?.(board.current, board.cloud || 'Chưa kiểm tra');
     };
+    const applyManifest = manifest => {
+        if (!ready() || manifest?.simulation !== true ||
+            typeof manifest.version !== 'string' || !/^v\d+\.\d+\.\d+$/.test(manifest.version)) {
+            throw new Error('Invalid OTA demo manifest');
+        }
+        for (const board of state.boards) {
+            const target = manifest.targets?.find(item => item.board === board.id);
+            if (target?.simulation !== true || target.device !== board.device ||
+                typeof target.file !== 'string' || !/^[a-z0-9-]+\.bin$/.test(target.file.split('/').at(-1)) ||
+                typeof target.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(target.sha256) ||
+                !target.file.endsWith('-v1.1.0-demo.bin')) {
+                throw new Error('Invalid OTA demo target');
+            }
+            board.cloud = manifest.version;
+            board.file = target.file;
+            board.status = board.cloud === board.current ? 'Hai phiên bản đã đồng bộ.' : 'Có bản demo mới để mô phỏng.';
+        }
+        state.manifestLoaded = true;
+    };
+    const loadManifest = () => {
+        if (!ready() || state.manifestLoaded || state.manifestAttempted || state.manifestBusy) return;
+        state.manifestAttempted = true;
+        state.manifestBusy = true;
+        state.boards.forEach(item => {
+            item.busy = true;
+            item.status = 'Đang đọc manifest demo trên GitHub…';
+        });
+        show();
+        Promise.resolve().then(() => adapter.checkOtaDemo()).then(applyManifest).catch(() => {
+            state.boards.forEach(item => { item.status = 'Không đọc được manifest demo trên GitHub. Hãy thử lại.'; });
+        }).finally(() => {
+            state.manifestBusy = false;
+            state.boards.forEach(item => { item.busy = false; });
+            state.boards.forEach(publish);
+            show();
+        });
+    };
     const boardId = msg.payload?.board;
     const board = state.boards.find(item => item.id === boardId);
 
     if (msg.topic === 'ota-demo/tick') {
-        if (ready()) state.boards.forEach(publish);
+        if (ready()) {
+            state.boards.forEach(publish);
+            loadManifest();
+        }
     } else if (msg.topic === 'ota-demo/check' && board && ready() && !board.busy) {
         board.busy = true;
         board.cloud = '';
         board.file = '';
         board.status = 'Đang đọc manifest trên GitHub…';
         show();
-        Promise.resolve().then(() => adapter.checkOtaDemo()).then(manifest => {
-            const target = manifest?.targets?.find(item => item.board === board.id);
-            if (!ready() || manifest?.simulation !== true ||
-                typeof manifest.version !== 'string' || !/^v\d+\.\d+\.\d+$/.test(manifest.version) ||
-                target?.simulation !== true || target.device !== board.device ||
-                typeof target.file !== 'string' || !/^[a-z0-9-]+\.bin$/.test(target.file.split('/').at(-1)) ||
-                typeof target.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(target.sha256) ||
-                !target.file.endsWith('-v1.1.0-demo.bin')) {
-                throw new Error('Invalid demo manifest');
-            }
-            board.cloud = manifest.version;
-            board.file = target.file;
-            board.status = board.cloud === board.current ? 'Hai phiên bản đã đồng bộ.' : 'Có bản demo mới để mô phỏng.';
-        }).catch(() => {
-            board.status = 'Không đọc được manifest demo trên GitHub. Hãy thử lại.';
+        state.manifestAttempted = true;
+        Promise.resolve().then(() => adapter.checkOtaDemo()).then(applyManifest).catch(() => {
+            state.boards.forEach(item => { item.status = 'Không đọc được manifest demo trên GitHub. Hãy thử lại.'; });
         }).finally(() => {
             board.busy = false;
-            publish(board);
+            state.boards.forEach(publish);
             show();
         });
     } else if (msg.topic === 'ota-demo/update' && board && ready() && board.cloud &&

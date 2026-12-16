@@ -38,9 +38,14 @@ if (typeof msg.topic === 'string' && msg.topic.startsWith('ota-demo/')) {
             throw new Error('Invalid OTA demo manifest');
         }
         for (const board of state.boards) {
+            const canonical = defaults.find(item => item.id === board.id);
+            if (!canonical) throw new Error('Invalid OTA demo board');
+            board.device = canonical.device;
+            board.name = canonical.name;
+            board.transport = canonical.transport;
             const target = manifest.targets?.find(item => item.board === board.id);
             if (target?.simulation !== true || target.device !== board.device ||
-                typeof target.file !== 'string' || !/^[a-z0-9-]+\.bin$/.test(target.file.split('/').at(-1)) ||
+                typeof target.file !== 'string' || !/^[a-z0-9-]+-v\d+\.\d+\.\d+-demo\.bin$/.test(target.file.split('/').at(-1)) ||
                 typeof target.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(target.sha256) ||
                 !target.file.endsWith('-v1.1.0-demo.bin')) {
                 throw new Error('Invalid OTA demo target');

@@ -15,3 +15,5 @@ flows_cred.json
 *.pem
 
 *.log
+
+/archive/code_ref/

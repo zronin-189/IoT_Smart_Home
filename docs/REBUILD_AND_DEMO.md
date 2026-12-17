@@ -1,26 +1,6 @@
-# Rebuild and demo guide
+# Khôi phục gateway và dashboard
 
-This repository contains the Node-RED flow and the ThingsBoard Cloud dashboard configuration for the virtual-device demo. Runtime credentials stay outside Git.
-
-## Restore the Android gateway
-
-1. Follow [`gateway/README.md`](../gateway/README.md) to install the pinned Node-RED runtime in Termux and configure Mosquitto for the phone's current LAN address.
-2. In the Node-RED editor, use **Import** and select [`gateway/flows.json`](../gateway/flows.json), then deploy the flow.
-3. Configure MQTT and the ThingsBoard access token locally in Termux as described in the gateway README. Never copy those credentials into the repository.
-4. Open the local dashboard at `http://LAN_IP:1880/dashboard/` and confirm the Overview, Devices, OTA, and System pages load.
-
-## Restore the ThingsBoard dashboard
-
-1. Sign in to the ThingsBoard Cloud EU tenant and open **Monitor → Dashboards**.
-2. Choose **+ Add dashboard → Import dashboard**.
-3. Upload [`thingsboard/SW01-dashboard.json`](../thingsboard/SW01-dashboard.json) and import it.
-4. Open the imported dashboard and check that the device alias resolves to `SW01` and that telemetry widgets show the expected keys. Dashboard JSON restores configuration; it does not include telemetry history.
-
-## Demo sequence
-
-1. Show the local System page and the ThingsBoard dashboard.
-2. Confirm SW01 telemetry is arriving and that `switch_state` is the reported state.
-3. Demonstrate one local and one ThingsBoard command, checking that the reported state follows the device response.
-4. Explain that SW01/SW02 are virtual for this demo. Do not present the simulation as proof of a physical relay, real WAN outage, or gateway-independent switching.
-
-The ThingsBoard export was captured from dashboard `SW01`; importing it into a different tenant may require reconnecting the device alias and checking widget permissions. The team uses the existing shared tenant. A fresh-tenant restore is outside the Phase 7 acceptance scope approved by the project owner.
+1. Cài Node-RED, FlowFuse Dashboard, MQTT và cấu hình broker theo [hướng dẫn gateway](../gateway/README.md). Dùng [settings.js.example](../gateway/settings.js.example) làm mẫu cho cấu hình runtime. Tạo cấu hình kết nối riêng trên máy chạy dịch vụ.
+2. Trên runtime mới, dùng [flows.json](../gateway/flows.json) làm flow khi khởi động **hoặc** import file đó vào Node-RED Editor và deploy một lần. Với runtime đã có SmartHome, sao lưu rồi thay các tab tương ứng để tránh hai bộ điều khiển chạy song song.
+3. Trên ThingsBoard Cloud EU, vào **Monitor → Dashboards → Add dashboard → Import dashboard**. Import [Điều khiển + Opto](../thingsboard/ports-dashboard.json) và [OTA ba board](../thingsboard/s3-ota-demo-dashboard.json). Nếu đổi tenant, gán lại nguồn dữ liệu và đích RPC theo [hướng dẫn ThingsBoard](../thingsboard/README.md).
+4. Kiểm tra trang thiết bị, lịch sử DHT11 và OTA trên Node-RED. Chọn **Kiểm tra cập nhật** để đọc manifest trên nhánh `OTA`. **Cập nhật mô phỏng** chỉ đổi telemetry demo. Kiểm tra dashboard ThingsBoard nhận đúng cặp phiên bản.

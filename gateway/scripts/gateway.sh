@@ -20,7 +20,9 @@ red_pattern='node-red'
 case ${1:-} in
     start)
         test -s mqtt/mosquitto.conf
-        export GATEWAY_LAN_IP=$(awk '/^listener / {print $3}' mqtt/mosquitto.conf)
+        network_interface=$(awk '$1 == "bind_interface" { print $2; exit }' mqtt/mosquitto.conf)
+        test -n "$network_interface"
+        export GATEWAY_LAN_IP=$(ip -4 -o addr show dev "$network_interface" scope global | awk 'NR == 1 { split($4, address, "/"); print address[1] }')
         test -n "$GATEWAY_LAN_IP"
         export GATEWAY_MQTT_PASSWORD=$(cat mqtt/gateway.password)
         node - <<'JS'

@@ -3,8 +3,11 @@ set -eu
 umask 077
 cd "$(dirname "$0")/.."
 
-lan_ip=${1:?Usage: sh scripts/configure-mqtt.sh LAN_IP}
-node -e 'if (!require("node:net").isIPv4(process.argv[1])) process.exit(1)' "$lan_ip"
+network_interface=${1:-$(ip -4 route show default | awk 'NR == 1 { print $5; exit }')}
+if [ -z "$network_interface" ] || ! ip link show dev "$network_interface" >/dev/null 2>&1; then
+    echo "Usage: sh scripts/configure-mqtt.sh [NETWORK_INTERFACE]" >&2
+    exit 2
+fi
 
 mqtt_dir=$PWD/mqtt
 mkdir -p "$mqtt_dir"
@@ -20,4 +23,4 @@ mosquitto_passwd -b "$mqtt_dir/passwords.new" gateway "$(cat "$mqtt_dir/gateway.
 mosquitto_passwd -b "$mqtt_dir/passwords.new" simulator "$(cat "$mqtt_dir/simulator.password")"
 mv "$mqtt_dir/passwords.new" "$mqtt_dir/passwords"
 cp mosquitto.acl "$mqtt_dir/acl"
-sed -e "s|@LAN_IP@|$lan_ip|g" -e "s|@MQTT_DIR@|$mqtt_dir|g" mosquitto.conf.example > "$mqtt_dir/mosquitto.conf"
+sed -e "s|@LAN_INTERFACE@|$network_interface|g" -e "s|@MQTT_DIR@|$mqtt_dir|g" mosquitto.conf.example > "$mqtt_dir/mosquitto.conf"

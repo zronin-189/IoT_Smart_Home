@@ -148,7 +148,7 @@ Sao chép bảng dưới cho **mỗi loại node**; không cần chia sẻ mật
 ## 8. Gói tài liệu nên gửi cho người soạn roadmap
 
 1. File này: `docs/REAL_SYSTEM_ROADMAP_HANDOFF.md`.
-2. Roadmap tầng trên hiện hành: `SMART_HOME_IOT_IMPLEMENTATION_PLAN.md`.
+2. Roadmap tầng trên hiện hành: `archive/SMART_HOME_IOT_IMPLEMENTATION_PLAN.md`.
 3. Contract MQTT: `docs/MQTT_PROTOCOL.md`.
 4. Trạng thái và giới hạn nghiệm thu: `docs/PROGRESS.md`, `docs/TEST_PLAN.md`.
 5. Sau khi có: sơ đồ mô hình thực, BOM/datasheet, schematic/pin map đã xác nhận, ảnh setup bench và repo firmware tầng dưới.
@@ -164,7 +164,7 @@ Sao chép bảng dưới cho **mỗi loại node**; không cần chia sẻ mật
 
 ## 9. Nguồn nội bộ và lần cập nhật
 
-- `SMART_HOME_IOT_IMPLEMENTATION_PLAN.md`: mục tiêu, kiến trúc, contract và các giả định tầng trên.
+- `archive/SMART_HOME_IOT_IMPLEMENTATION_PLAN.md`: mục tiêu, kiến trúc, contract và các giả định tầng trên.
 - `docs/MQTT_PROTOCOL.md`: schema/topic MQTT đang dùng.
 - `docs/PROGRESS.md`: lịch sử triển khai và trạng thái checkpoint.
 - `docs/TEST_PLAN.md`: ma trận kiểm thử, evidence và các giới hạn chưa nghiệm thu.

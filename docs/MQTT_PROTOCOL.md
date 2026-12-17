@@ -1,6 +1,6 @@
 # Giao thức MQTT local v1
 
-Đặc tả ban đầu theo [roadmap, mục 6](../SMART_HOME_IOT_IMPLEMENTATION_PLAN.md#6-communication-contract--giao-thức-chung-v1). Gateway và firmware sẽ triển khai lần lượt theo phase. `SW01` là Device ID mặc định của bo mô phỏng. Mỗi thiết bị có Device ID ổn định và MQTT Client ID duy nhất. Node-RED có thể subscribe `home/+/telemetry` để nhận nhiều thiết bị.
+Đặc tả ban đầu theo [roadmap, mục 6](../archive/SMART_HOME_IOT_IMPLEMENTATION_PLAN.md#6-communication-contract--giao-thức-chung-v1). Gateway và firmware sẽ triển khai lần lượt theo phase. `SW01` là Device ID mặc định của bo mô phỏng. Mỗi thiết bị có Device ID ổn định và MQTT Client ID duy nhất. Node-RED có thể subscribe `home/+/telemetry` để nhận nhiều thiết bị.
 
 ## Topic và chính sách gửi
 

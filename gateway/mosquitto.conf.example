@@ -1,4 +1,7 @@
-listener 1883 @LAN_IP@
 allow_anonymous false
 password_file @MQTT_DIR@/passwords
 acl_file @MQTT_DIR@/acl
+
+listener 1883 127.0.0.1
+listener 1883
+bind_interface @LAN_INTERFACE@

@@ -1,14 +1,25 @@
 # Gateway Smart Home
 
-Runtime kiểm tra trên Android ARM64 gồm Mosquitto 2.1.4, Node.js 24.22.3, npm 12.2.3, Node-RED 5.0.10 và FlowFuse Dashboard 1.38.0. Cài gói npm bên trong thư mục gateway trên Termux bằng `npm install --save-exact node-red@5.0.10 @flowfuse/node-red-dashboard@1.38.0`.
+## Laptop: đổi giữa Wi-Fi nhà và hotspot
 
-Từ thư mục gateway trên Termux, chạy `sh scripts/configure-mqtt.sh LAN_IP` với địa chỉ IPv4 Wi-Fi của điện thoại. Script tạo cấu hình tại `mqtt/mosquitto.conf` và giữ mật khẩu trong thư mục `mqtt/` của ứng dụng. ACL cho phép `esp` đọc lệnh của SW01 và gửi telemetry, trạng thái và ACK. `gateway` gửi lệnh cho SW01 và đọc phản hồi. Broker lắng nghe ở cổng 1883 trên địa chỉ Wi-Fi được cấu hình và yêu cầu xác thực. Dùng trên LAN tin cậy.
+Sau khi đổi mạng, chạy `sh gateway/scripts/check-laptop-network.sh wlp4s0` từ gốc repo. Có thể thêm IP LAN của S3 làm đối số thứ hai để kiểm tra chế độ S3 và danh sách board ESP-NOW. Script chỉ đọc trạng thái.
+
+1. **Broker trên laptop.** IP Wi-Fi do DHCP cấp. Nếu Mosquitto còn nghe IP cũ, chạy `sudo systemctl restart mosquitto` rồi chạy lại script. Kiểm tra có listener tại IP mới và loopback `127.0.0.1:1883`. Không đổi ACL hay tài khoản khi chỉ đổi Wi-Fi. Node-RED trên laptop dùng broker loopback nên không cần sửa IP trong flow.
+2. **S3 và ESP32 trong nhà.** Hai board phải dùng cùng mạng với laptop. Dùng serial `WIFI HOTSPOT` để thử riêng hotspot, hoặc `WIFI AUTO` để quay lại tự chọn mạng. Chỉ cần nhập lại thông tin nếu SSID, mật khẩu hoặc địa chỉ broker đã lưu thay đổi. Xem [quy trình cấu hình qua USB](../firmware/NETWORK_PROVISIONING.md). Lần thử này laptop có IP hotspot `10.74.21.165`. Đối chiếu lại sau mỗi lần đổi mạng vì DHCP có thể cấp IP khác.
+3. **ESP32 ngoài trời.** Board chỉ dùng ESP-NOW. Khi S3 đổi Wi-Fi, kênh radio có thể đổi theo. Firmware Outdoor hiện quét kênh lúc khởi động. Nếu Outdoor biến mất, khi AP dự phòng của S3 đang phát thì reset Outdoor một lần để nó quét lại. Không cần nhập Wi-Fi hoặc nạp app lại chỉ vì đổi kênh.
+4. **ThingsBoard.** Dashboard và token dùng chung qua các mạng. Nếu ESP đã có bản tin MQTT nhưng S3 báo `gateway_ready=false`, kiểm tra phiên MQTT ThingsBoard trong gateway và tín hiệu `home/gateway/status`. Kiểm tra mẫu mới theo dấu thời gian trong Latest telemetry. Node-RED mở được hoặc MQTT LAN hoạt động chưa đủ để kết luận cloud đã sẵn sàng.
+
+Hai việc còn cần tự động hóa là cập nhật listener theo IP mới của laptop và để Outdoor tự bám kênh S3 khi mạng đổi hoặc khi S3 đã tắt AP dự phòng.
+
+Runtime kiểm tra trên Android ARM64 gồm Mosquitto 2.1.4, Node.js 24.22.3, npm 12.2.3, Node-RED 5.0.10 và FlowFuse Dashboard 1.38.0. Cài gói npm bên trong thư mục gateway trên Termux bằng `npm install --save-exact node-red@5.0.10 @flowfuse/node-red-dashboard@1.38.0`. Adapter ThingsBoard cũng cần gói `mqtt` trong thư mục gateway.
+
+Từ thư mục gateway, chạy `sh scripts/configure-mqtt.sh` để tự lấy interface có default route, hoặc truyền interface cụ thể, ví dụ `sh scripts/configure-mqtt.sh wlp4s0`. Cấu hình tạo hai listener có xác thực: loopback cho Node-RED và Wi-Fi interface cho ESP32. Interface giữ tên ổn định khi laptop đổi mạng Wi-Fi, còn địa chỉ IPv4 được DHCP cấp linh động. ACL hiện hành tiếp tục giới hạn topic của `esp`, `gateway` và `simulator`.
 
 Khi broker đang dừng, chạy `sh scripts/check-mqtt.sh` để thử gửi/nhận, xác thực và ACL. Script dừng broker thử khi kết thúc.
 
-Chạy `sh scripts/gateway.sh start` để khởi động broker và Node-RED. Xem trạng thái bằng `sh scripts/gateway.sh status`, dừng bằng `sh scripts/gateway.sh stop`. Nếu địa chỉ Wi-Fi thay đổi, dừng gateway, chạy lại `configure-mqtt.sh` với địa chỉ mới rồi khởi động lại. Log dịch vụ nằm trong `mqtt/` trên điện thoại.
+Chạy `sh scripts/gateway.sh start` để khởi động broker và Node-RED. Xem trạng thái bằng `sh scripts/gateway.sh status`, dừng bằng `sh scripts/gateway.sh stop`. Khi laptop sang Wi-Fi khác, restart Node-RED để nó bind vào IPv4 mới; broker giữ listener theo interface nên không cần sinh lại cấu hình. ESP32 dùng hostname mDNS của laptop (`hostnamectl --static` + `.local`) thay vì IPv4 cụ thể. Kiểm tra tên trên laptop bằng `avahi-resolve-host-name -4 "$(hostnamectl --static).local"`; mDNS cần được mạng Wi-Fi cho phép. Log dịch vụ nằm trong `mqtt/`.
 
-Editor mở ở `http://LAN_IP:1880/`, Dashboard ở `http://LAN_IP:1880/dashboard/overview`. Dùng các trang **Tổng quan**, **Thiết bị**, **OTA** và **Hệ thống** trong menu điều hướng. Node-RED không yêu cầu đăng nhập và chỉ bind vào địa chỉ Wi-Fi LAN của điện thoại; mọi người cùng mạng có thể mở Editor, dashboard và API. Không chuyển tiếp cổng 1880 ra Internet. Flow kiểm tra JSON từ `home/+/telemetry`, lấy Device ID từ topic và gắn timestamp khi nhận. Trong Editor, mở sidebar Debug và chọn **Telemetry đã kiểm tra**. Dashboard hiển thị số thiết bị online, trạng thái gateway/cloud, `seq` mới nhất, biểu đồ nhiệt độ, điều khiển SW01 và thao tác OTA.
+Editor mở ở `http://LAN_IP:1880/`, Dashboard ở `http://LAN_IP:1880/dashboard/`. Dashboard hiện có các trang Smart Home, Lịch sử DHT11, Tổng quan, HMI, Hệ thống, Topology (MOCK) và Điều khiển cũ. Trang Smart Home hiển thị trạng thái từng board/cổng, nút công tắc khi cổng nhận diện đúng module, và nhiệt độ/độ ẩm DHT11. Trang OTA chỉ mô phỏng cập nhật phiên bản. Dùng [flows.json](flows.json) để triển khai.
 
 Flow export cũng có trang **Topology (MOCK)** theo Home → Room → Node → Channel. Trang này chỉ chạy fixture cục bộ, được gắn nhãn MOCK và nút điều khiển chỉ đổi state giả lập; nó không publish MQTT, không điều khiển ESP32 và không ghi lên ThingsBoard. Chưa triển khai trang này lên Termux trong checkpoint R0-IOT.
 

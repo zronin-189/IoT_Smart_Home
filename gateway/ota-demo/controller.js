@@ -47,9 +47,9 @@ if (typeof msg.topic === 'string' && msg.topic.startsWith('ota-demo/')) {
             const target = manifest.targets?.find(item => item.board === board.id);
             if (target?.simulation !== true || target.device !== board.device ||
                 target.file !== folders[board.id] + '/' + target.filename ||
-                typeof target.file !== 'string' || !/^[a-z0-9-]+-v\d+\.\d+\.\d+-demo\.bin$/.test(target.file.split('/').at(-1)) ||
+                typeof target.file !== 'string' || !/^[a-z0-9-]+-v\d+\.\d+\.\d+(?:-demo)?\.bin$/.test(target.file.split('/').at(-1)) ||
                 typeof target.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(target.sha256) ||
-                !target.file.endsWith(`-${manifest.version}-demo.bin`)) {
+                ![`-${manifest.version}.bin`, `-${manifest.version}-demo.bin`].some(suffix => target.file.endsWith(suffix))) {
                 throw new Error('Invalid OTA demo target');
             }
             board.cloud = manifest.version;

@@ -17,7 +17,7 @@
           <div><span>Phiên bản hiện tại</span><strong>{{ board.current }}</strong></div>
           <div><span>Phiên bản trên GitHub</span><strong>{{ board.cloud || '—' }}</strong></div>
         </div>
-        <p v-if="board.file" class="ota-file">Artifact: <code>{{ board.file }}</code> · không thể nạp</p>
+        <p v-if="board.file" class="ota-file">Artifact: <code>{{ board.file }}</code> · chỉ hiển thị trong demo</p>
         <div class="ota-actions">
           <v-btn variant="outlined" :disabled="!msg?.payload?.ready || board.busy"
             @click="send({topic:'ota-demo/check',payload:{board:board.id}})">Kiểm tra cập nhật</v-btn>

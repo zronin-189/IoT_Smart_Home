@@ -12,7 +12,7 @@
 
 // Kênh Wi-Fi phải trùng với kênh của Board chủ ESP32-S3 (mặc định kênh 1)
 #define ESPNOW_CHANNEL  1
-constexpr char kFirmwareVersion[] = "v1.0.2";
+constexpr char kFirmwareVersion[] = "v1.1.0";
 constexpr char kOtaDemoMode[] = "status-only";
 constexpr char kOtaDemoTransport[] = "wifi";
 

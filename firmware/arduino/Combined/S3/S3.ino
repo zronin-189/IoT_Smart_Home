@@ -11,7 +11,7 @@
 #include "../common/slot_mqtt.h"
 #include "../common/wifi_profiles.h"
 
-constexpr char kFirmwareVersion[] = "v1.0.2";
+constexpr char kFirmwareVersion[] = "v1.1.0";
 constexpr char kOtaDemoMode[] = "status-only";
 constexpr char kOtaDemoTransport[] = "wifi";
 
@@ -659,7 +659,7 @@ void onDataRecv(const uint8_t *mac, const uint8_t *incomingData, int len) {
     if (idx == -1) return;
 
     nodes[idx].lastSeen = millis();
-    nodes[idx].firmwareVersion = doc["fw_id"] == 102 ? "v1.0.2" : "unknown";
+    nodes[idx].firmwareVersion = doc["fw_id"] == 110 ? "v1.1.0" : (doc["fw_id"] == 102 ? "v1.0.2" : "unknown");
     nodes[idx].otaDemoMode = "status-only";
     nodes[idx].otaDemoTransport = "espnow-via-s3";
     JsonArray ports = doc["ports"].as<JsonArray>();

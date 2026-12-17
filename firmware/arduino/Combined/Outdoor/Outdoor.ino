@@ -17,8 +17,8 @@
 #ifndef SMARTHOME_PARENT_MAC
 #define SMARTHOME_PARENT_MAC {0x7c, 0x4f, 0xad, 0x22, 0x23, 0x28}
 #endif
-constexpr char kFirmwareVersion[] = "v1.0.2";
-constexpr uint16_t kFirmwareVersionId = 102;
+constexpr char kFirmwareVersion[] = "v1.1.0";
+constexpr uint16_t kFirmwareVersionId = 110;
 const uint8_t parentAddress[] = SMARTHOME_PARENT_MAC;
 std::atomic<int> sendResult{0};  // 0: pending, 1: success, -1: failure
 bool sendInFlight = false;

@@ -2,8 +2,8 @@
 
 This folder contains a visual, status-only OTA demo for `INDOOR_S3`, `INDOOR_ESP32`, and `OUTDOOR_ESP32`.
 
-- `version.json` maps each board to a distinct demo artifact.
-- `artifacts/*.bin` are marked non-flashable fixtures, not ESP firmware images.
+- The root `version.json` on the `OTA` branch maps each board to a distinct demo artifact.
+- The `.bin` files under `S3_indoor/`, `Base_indoor/`, and `Base_outdoor/` are marked non-flashable fixtures, not ESP firmware images.
 - The Node-RED update button changes demo telemetry only; it never downloads or writes an image.
 - Firmware reports its current version and demo transport. S3/Indoor report Wi-Fi; Outdoor reports ESP-NOW through S3.
 

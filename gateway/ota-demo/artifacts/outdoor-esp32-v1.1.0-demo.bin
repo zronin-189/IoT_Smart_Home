@@ -1,5 +1,0 @@
-SMARTHOME OTA DEMO FIXTURE
-NOT FIRMWARE - DO NOT FLASH
-board=OUTDOOR_ESP32
-device=base_outdoor
-version=v1.1.0

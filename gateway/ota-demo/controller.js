@@ -6,6 +6,7 @@ if (typeof msg.topic === 'string' && msg.topic.startsWith('ota-demo/')) {
         { id: 'INDOOR_ESP32', device: 'base_indoor', name: 'ESP32 trong nhà', transport: 'Wi-Fi', current: 'v1.0.2' },
         { id: 'OUTDOOR_ESP32', device: 'base_outdoor', name: 'ESP32 ngoài trời', transport: 'ESP-NOW qua S3', current: 'v1.0.2' }
     ];
+    const folders = { INDOOR_S3: 'S3_indoor', INDOOR_ESP32: 'Base_indoor', OUTDOOR_ESP32: 'Base_outdoor' };
     const saved = context.get('otaDemo');
     const state = saved?.boards?.length === defaults.length ? saved : {
         boards: defaults.map(board => ({
@@ -45,9 +46,10 @@ if (typeof msg.topic === 'string' && msg.topic.startsWith('ota-demo/')) {
             board.transport = canonical.transport;
             const target = manifest.targets?.find(item => item.board === board.id);
             if (target?.simulation !== true || target.device !== board.device ||
+                target.file !== folders[board.id] + '/' + target.filename ||
                 typeof target.file !== 'string' || !/^[a-z0-9-]+-v\d+\.\d+\.\d+-demo\.bin$/.test(target.file.split('/').at(-1)) ||
                 typeof target.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(target.sha256) ||
-                !target.file.endsWith('-v1.1.0-demo.bin')) {
+                !target.file.endsWith(`-${manifest.version}-demo.bin`)) {
                 throw new Error('Invalid OTA demo target');
             }
             board.cloud = manifest.version;

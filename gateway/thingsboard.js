@@ -133,7 +133,7 @@ function createAdapter(token, status, connect, command, startSw02Ota = null) {
     return {
         otaDemoApiVersion: 1,
         async checkOtaDemo() {
-            const url = 'https://raw.githubusercontent.com/zronin-189/IoT_Smart_Home/dev/gateway/ota-demo/version.json';
+            const url = 'https://raw.githubusercontent.com/zronin-189/IoT_Smart_Home/OTA/version.json';
             const response = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(8000) });
             if (!response.ok) throw new Error('OTA demo manifest unavailable');
             return response.json();

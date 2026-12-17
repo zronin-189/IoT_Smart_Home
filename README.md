@@ -1,4 +1,4 @@
-# SmartHome · Bàn giao
+# SmartHome
 
 Hệ thống gồm hai board trong nhà và một board ngoài trời. ESP32-S3 làm cầu ESP-NOW cho board ngoài trời. Node-RED điều khiển và giám sát trong LAN, đồng thời chuyển telemetry và lệnh điều khiển giữa ThingsBoard và các board.
 

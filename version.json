@@ -2,34 +2,36 @@
   "schema_version": 1,
   "version": "v1.1.0",
   "simulation": true,
-  "description": "Three non-flashable OTA demo fixtures. No firmware is downloaded or installed.",
+  "description": "Compiled ESP32 application images. Node-RED only simulates the update and never transfers or flashes an image.",
   "targets": [
     {
       "board": "INDOOR_S3",
       "device": "S3_indoor",
-      "filename": "indoor-s3-v1.1.0-demo.bin",
-      "file": "S3_indoor/indoor-s3-v1.1.0-demo.bin",
-      "size": 103,
-      "sha256": "d48e99e7351e6dadf49948742fd4575e1d06338634896dd2ba4d967253a054f9",
+      "filename": "indoor-s3-v1.1.0.bin",
+      "file": "S3_indoor/indoor-s3-v1.1.0.bin",
+      "size": 1092960,
+      "sha256": "414dfdab5c1cd6b371fee8a357e9543e0d444486cfba3484c06870390e0de195",
       "simulation": true
     },
     {
       "board": "INDOOR_ESP32",
       "device": "base_indoor",
-      "filename": "indoor-esp32-v1.1.0-demo.bin",
-      "file": "Base_indoor/indoor-esp32-v1.1.0-demo.bin",
-      "size": 108,
-      "sha256": "d5b3e0f7f8702d234c21e7741f2b265d6d8e31c16f11a7d8d43e4e38b258c11e",
+      "filename": "indoor-esp32-v1.1.0.bin",
+      "file": "Base_indoor/indoor-esp32-v1.1.0.bin",
+      "size": 994864,
+      "sha256": "9d568b0ee7611096b350080c80e4818801e780724af6fa73a0a18095048104da",
       "simulation": true
     },
     {
       "board": "OUTDOOR_ESP32",
       "device": "base_outdoor",
-      "filename": "outdoor-esp32-v1.1.0-demo.bin",
-      "file": "Base_outdoor/outdoor-esp32-v1.1.0-demo.bin",
-      "size": 110,
-      "sha256": "92886e553bd69363f9c0905c3fc06232dfcd457952f4a44e2a1166b51e519c91",
+      "filename": "outdoor-esp32-v1.1.0.bin",
+      "file": "Base_outdoor/outdoor-esp32-v1.1.0.bin",
+      "size": 933280,
+      "sha256": "d1514171a26456d0bd9d4de29321712eee119531e029a019803d621c0fe47fc8",
       "simulation": true
     }
-  ]
+  ],
+  "artifact_type": "esp32-app-image",
+  "source_commit": "9abe0e771470e1b0edb7a142dc64e54fd3d3c42c"
 }

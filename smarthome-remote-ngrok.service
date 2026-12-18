@@ -1,0 +1,15 @@
+[Unit]
+Description=SmartHome ngrok with Google email allowlist
+Requires=smarthome-remote-proxy.service
+After=smarthome-remote-proxy.service
+
+[Service]
+Type=simple
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+EnvironmentFile=%h/.local/share/smarthome-dashboard/ngrok.env
+ExecStart=/usr/bin/env ngrok http http://127.0.0.1:12720 --url ${SMART_HOME_NGROK_URL} --inspect=false --log=stdout --log-format=json --traffic-policy-file %h/.local/share/smarthome-dashboard/ngrok-policy.yml
+Restart=on-failure
+RestartSec=5s
+
+[Install]
+WantedBy=default.target

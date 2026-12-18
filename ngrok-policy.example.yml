@@ -1,0 +1,11 @@
+on_http_request:
+  - actions:
+      - type: oauth
+        config:
+          provider: google
+  - expressions:
+      - "!(actions.ngrok.oauth.identity.email in ['person-one@example.invalid', 'person-two@example.invalid', 'person-three@example.invalid'])"
+    actions:
+      - type: deny
+        config:
+          status_code: 403

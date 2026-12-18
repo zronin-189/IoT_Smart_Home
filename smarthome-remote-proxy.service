@@ -1,0 +1,12 @@
+[Unit]
+Description=SmartHome dashboard-only loopback proxy
+
+[Service]
+Type=simple
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=/usr/bin/env node %h/.local/share/smarthome-dashboard/proxy.cjs
+Restart=on-failure
+RestartSec=3s
+
+[Install]
+WantedBy=default.target

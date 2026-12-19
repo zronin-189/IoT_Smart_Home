@@ -17,3 +17,4 @@ flows_cred.json
 *.log
 
 /archive/code_ref/
+/firmware/include/wifi.local.h

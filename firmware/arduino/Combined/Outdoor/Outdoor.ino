@@ -1,10 +1,13 @@
 #include <atomic>
 #include <WiFi.h>
 #include <esp_now.h>
+#include <esp_system.h>
 #include <esp_wifi.h>
 #include <ArduinoJson.h>
 #include <DHTesp.h>
 #include "../../../include/network_config.h"
+#include "../common/wifi_profiles.h"
+#include "../common/switch_target.h"
 
 // ================= CẤU HÌNH BOARD CON =================
 // Đổi thành "NODE_2" khi nạp cho board con thứ 2!
@@ -20,6 +23,7 @@
 constexpr char kFirmwareVersion[] = "v1.1.0";
 constexpr uint16_t kFirmwareVersionId = 110;
 const uint8_t parentAddress[] = SMARTHOME_PARENT_MAC;
+std::atomic<bool> parentWifiOnline{true};
 std::atomic<int> sendResult{0};  // 0: pending, 1: success, -1: failure
 bool sendInFlight = false;
 bool searchingChannel = true;
@@ -53,6 +57,7 @@ PortConfig ports[2] = {
   {"Cong 2", 32, 25, 18, MOD_NONE, MOD_NONE, 0, false, nullptr}
 };
 String ackRequestId[2];
+switch_target::RadioRequest radioRequests[2];
 std::atomic<bool> commandStatusPending{false};
 
 void onParentSend(const esp_now_send_info_t *, esp_now_send_status_t status) {
@@ -132,9 +137,13 @@ void configurePort(int idx, ModuleType newType) {
 
 // ================= GỬI DỮ LIỆU QUA ESP-NOW =================
 void sendStatusToMaster() {
+  static uint32_t sequence = 0;
+  static const uint32_t bootId = esp_random();
   JsonDocument doc;
   doc["type"] = "telemetry";
   doc["name"] = NODE_NAME;
+  doc["seq"] = ++sequence;
+  doc["boot"] = bootId;
   doc["fw_id"] = kFirmwareVersionId;
   JsonArray arr = doc["ports"].to<JsonArray>();
 
@@ -174,14 +183,22 @@ void sendStatusToMaster() {
         }
         break;
     }
-    if (!ackRequestId[i].isEmpty()) {
-      p["request_id"] = ackRequestId[i];
-      ackRequestId[i] = "";
-    }
   }
 
-  char buffer[240];
-  size_t len = serializeJson(doc, buffer);
+  char buffer[ESP_NOW_MAX_DATA_LEN];
+  for (int i = 0; i < 2; ++i) {
+    if (ackRequestId[i].isEmpty()) continue;
+    JsonObject port = arr[i].as<JsonObject>();
+    port["request_id"] = ackRequestId[i];
+    if (measureJson(doc) > sizeof(buffer)) {
+      port.remove("request_id");
+      continue;
+    }
+    ackRequestId[i] = "";
+  }
+  const size_t expectedLength = measureJson(doc);
+  if (expectedLength > sizeof(buffer)) return;
+  const size_t len = serializeJson(doc, buffer);
   sendInFlight = true;
   if (esp_now_send(parentAddress, reinterpret_cast<const uint8_t *>(buffer), len) != ESP_OK) {
     sendResult.store(-1);
@@ -197,6 +214,17 @@ void onDataRecv(const uint8_t *mac, const uint8_t *incomingData, int len) {
   JsonDocument doc;
   if (deserializeJson(doc, incomingData, len)) return;
 
+#if ESP_ARDUINO_VERSION >= ESP_ARDUINO_VERSION_VAL(3, 0, 0)
+  const uint8_t *sender = info ? info->src_addr : nullptr;
+#else
+  const uint8_t *sender = mac;
+#endif
+  if (doc["type"] == "parent_wifi" && sender &&
+      memcmp(sender, parentAddress, sizeof(parentAddress)) == 0 && doc["online"].is<bool>()) {
+    parentWifiOnline.store(doc["online"].as<bool>());
+    return;
+  }
+
   if (doc["type"] == "cmd" && doc["target"] == NODE_NAME) {
     int portNum = doc["port"];
     int state = doc["state"];
@@ -204,10 +232,13 @@ void onDataRecv(const uint8_t *mac, const uint8_t *incomingData, int len) {
 
     if (idx >= 0 && idx < 2 &&
        (ports[idx].currentType == MOD_SWITCH_LIGHT || ports[idx].currentType == MOD_SWITCH_FAN)) {
-      ports[idx].isOn = (state == 1);
-      digitalWrite(ports[idx].pinControl, ports[idx].isOn ? HIGH : LOW);
+      if (state != 0 && state != 1) return;
       const char *requestId = doc["request_id"] | "";
-      if (requestId[0] && strlen(requestId) <= 64) ackRequestId[idx] = requestId;
+      if (strlen(requestId) > 64) return;
+      if (!radioRequests[idx].duplicate(requestId, millis())) {
+        switch_target::apply(ports[idx], state == 1);
+      }
+      if (requestId[0]) ackRequestId[idx] = requestId;
 
       const char* devName = (ports[idx].currentType == MOD_SWITCH_LIGHT) ? "DEN" : "QUAT";
       Serial.printf(">> Lenh tu Chu: %s %s (Cong %d)\n", state ? "BAT" : "TAT", devName, portNum);
@@ -233,7 +264,9 @@ void setup() {
       foundChannel = true;
       break;
     }
-    if (networkConfigured && WiFi.SSID(i) == network.ssid) {
+    const char *homeSsid = SMART_HOME_WIFI_SSID[0] ? SMART_HOME_WIFI_SSID :
+        (networkConfigured ? network.ssid : "");
+    if (homeSsid[0] && WiFi.SSID(i) == homeSsid) {
       espNowChannel = WiFi.channel(i);
       foundChannel = true;
     }
@@ -302,9 +335,13 @@ void loop() {
   }
   updateParentChannel();
   if (optoChanged) commandStatusPending.store(true);
-  const unsigned long sendInterval = searchingChannel ? 600 : 2000;
-  if (!sendInFlight && (commandStatusPending.exchange(false) || now - lastSend >= sendInterval)) {
-    lastSend = now;
-    sendStatusToMaster();
+  const unsigned long statusInterval = parentWifiOnline.load() ? 2000 : 10000;
+  const unsigned long sendInterval = searchingChannel || consecutiveFailures ? 600 : statusInterval;
+  if (!sendInFlight) {
+    const bool periodicDue = now - lastSend >= sendInterval;
+    if (commandStatusPending.exchange(false) || periodicDue) {
+      if (periodicDue) lastSend = now;
+      sendStatusToMaster();
+    }
   }
 }

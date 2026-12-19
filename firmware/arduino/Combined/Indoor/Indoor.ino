@@ -1,10 +1,13 @@
+#include <atomic>
 #include <WiFi.h>
 #include <esp_now.h>
+#include <esp_system.h>
 #include <esp_wifi.h>
 #include <ArduinoJson.h>
 #include <DHTesp.h>
 #include "../common/slot_mqtt.h"
 #include "../common/wifi_profiles.h"
+#include "../common/switch_target.h"
 
 // ================= CẤU HÌNH BOARD CON =================
 // Đổi thành "NODE_2" khi nạp cho board con thứ 2!
@@ -49,6 +52,8 @@ bool networkConfigured = false;
 uint8_t espNowChannel = ESPNOW_CHANNEL;
 uint32_t telemetrySequence = 0;
 String ackRequestId[2];
+switch_target::RadioRequest radioRequests[2];
+static std::atomic<bool> espNowReplyPending{false};
 
 // Đọc ADC trung bình chống nhiễu
 int readSmoothADC(uint8_t pin) {
@@ -106,9 +111,13 @@ void configurePort(int idx, ModuleType newType) {
 
 // ================= GỬI DỮ LIỆU QUA ESP-NOW =================
 void sendStatusToMaster() {
+  static uint32_t sequence = 0;
+  static const uint32_t bootId = esp_random();
   JsonDocument doc;
   doc["type"] = "telemetry";
   doc["name"] = NODE_NAME;
+  doc["seq"] = ++sequence;
+  doc["boot"] = bootId;
   JsonArray arr = doc["ports"].to<JsonArray>();
 
   for (int i = 0; i < 2; i++) {
@@ -147,14 +156,22 @@ void sendStatusToMaster() {
         }
         break;
     }
-    if (!ackRequestId[i].isEmpty()) {
-      p["request_id"] = ackRequestId[i];
-      ackRequestId[i] = "";
-    }
   }
 
-  char buffer[240];
-  size_t len = serializeJson(doc, buffer);
+  char buffer[ESP_NOW_MAX_DATA_LEN];
+  for (int i = 0; i < 2; ++i) {
+    if (ackRequestId[i].isEmpty()) continue;
+    JsonObject port = arr[i].as<JsonObject>();
+    port["request_id"] = ackRequestId[i];
+    if (measureJson(doc) > sizeof(buffer)) {
+      port.remove("request_id");
+      continue;
+    }
+    ackRequestId[i] = "";
+  }
+  const size_t expectedLength = measureJson(doc);
+  if (expectedLength > sizeof(buffer)) return;
+  const size_t len = serializeJson(doc, buffer);
   esp_now_send(broadcastAddress, (uint8_t *)buffer, len);
 }
 
@@ -197,8 +214,7 @@ void handleMqttCommand(uint8_t portIndex, const char *requestId, bool value) {
   pending.startedAt = millis();
   pending.module = port.currentType;
   pending.target = value;
-  port.isOn = value;
-  digitalWrite(port.pinControl, value ? HIGH : LOW);
+  switch_target::apply(port, value);
 }
 
 void checkPendingFeedback(uint8_t index, bool opto, uint32_t now) {
@@ -228,6 +244,9 @@ void checkPendingFeedback(uint8_t index, bool opto, uint32_t now) {
 
 void publishMqttSnapshot() {
   if (!mqttRuntime.connected()) return;
+  static const String bootId(esp_random(), HEX);
+  static uint32_t statusSequence = 0;
+  ++statusSequence;
   for (uint8_t i = 0; i < 2; ++i) {
     PortConfig &port = ports[i];
     const bool isSwitch = port.currentType == MOD_SWITCH_LIGHT || port.currentType == MOD_SWITCH_FAN;
@@ -250,15 +269,15 @@ void publishMqttSnapshot() {
     }
     mqttRuntime.publishPort(i, true, moduleKind(port.currentType), isSwitch, port.isOn,
         isSwitch && digitalRead(port.pinStatus) == LOW, hasSample, temperature, humidity,
-        error, ++telemetrySequence);
+        error, ++telemetrySequence, nullptr, i == 0 ? bootId.c_str() : nullptr, statusSequence);
   }
 }
 
 void configureWifiAndChannel() {
   WiFi.mode(WIFI_STA);
   networkConfigured = network_config::load(network);
-  if (networkConfigured) {
-    wifiProfiles.begin(network);
+  wifiProfiles.begin(networkConfigured ? &network : nullptr);
+  if (networkConfigured || SMART_HOME_WIFI_SSID[0]) {
     const uint32_t start = millis();
     while (WiFi.status() != WL_CONNECTED && millis() - start < 10000) delay(100);
   }
@@ -296,15 +315,18 @@ void onDataRecv(const uint8_t *mac, const uint8_t *incomingData, int len) {
 
     if (idx >= 0 && idx < 2 &&
        (ports[idx].currentType == MOD_SWITCH_LIGHT || ports[idx].currentType == MOD_SWITCH_FAN)) {
-      ports[idx].isOn = (state == 1);
-      digitalWrite(ports[idx].pinControl, ports[idx].isOn ? HIGH : LOW);
+      if (state != 0 && state != 1) return;
       const char *requestId = doc["request_id"] | "";
-      if (requestId[0] && strlen(requestId) <= 64) ackRequestId[idx] = requestId;
+      if (strlen(requestId) > 64) return;
+      if (!radioRequests[idx].duplicate(requestId, millis())) {
+        switch_target::apply(ports[idx], state == 1);
+      }
+      if (requestId[0]) ackRequestId[idx] = requestId;
 
       const char* devName = (ports[idx].currentType == MOD_SWITCH_LIGHT) ? "DEN" : "QUAT";
       Serial.printf(">> Lenh tu Chu: %s %s (Cong %d)\n", state ? "BAT" : "TAT", devName, portNum);
 
-      sendStatusToMaster(); // Phản hồi ngay lập tức trạng thái mới về board chủ
+      espNowReplyPending.store(true);
     }
   }
 }
@@ -347,7 +369,7 @@ void loop() {
     input.toUpperCase();
     wifiProfiles.handleSerialCommand(input);
   }
-  if (const char *host = networkConfigured ? wifiProfiles.tick() : nullptr) {
+  if (const char *host = wifiProfiles.tick(); host && host[0]) {
     mqttRuntime.setHost(host);
   }
   if (WiFi.status() == WL_CONNECTED && WiFi.channel() != espNowChannel) {
@@ -372,23 +394,29 @@ void loop() {
   static bool lastOpto[2] = {};
   static bool candidateOpto[2] = {};
   static unsigned long candidateSince[2] = {};
-  if (mqttRuntime.connected()) {
-    const unsigned long now = millis();
-    bool optoChanged = false;
-    for (uint8_t i = 0; i < 2; ++i) {
-      const auto &port = ports[i];
-      const bool isSwitch = port.currentType == MOD_SWITCH_LIGHT || port.currentType == MOD_SWITCH_FAN;
-      const bool opto = isSwitch && digitalRead(port.pinStatus) == LOW;
-      checkPendingFeedback(i, opto, now);
-      if (opto != candidateOpto[i]) {
-        candidateOpto[i] = opto;
-        candidateSince[i] = now;
-      }
-      if (candidateOpto[i] != lastOpto[i] && now - candidateSince[i] >= 30) {
-        lastOpto[i] = candidateOpto[i];
-        optoChanged = true;
-      }
+  static bool fallbackActive = false;
+  const bool mqttConnected = mqttRuntime.connected();
+  const unsigned long now = millis();
+  bool optoChanged = false;
+  for (uint8_t i = 0; i < 2; ++i) {
+    const auto &port = ports[i];
+    const bool isSwitch = port.currentType == MOD_SWITCH_LIGHT || port.currentType == MOD_SWITCH_FAN;
+    const bool opto = isSwitch && digitalRead(port.pinStatus) == LOW;
+    if (mqttConnected) checkPendingFeedback(i, opto, now);
+    if (opto != candidateOpto[i]) {
+      candidateOpto[i] = opto;
+      candidateSince[i] = now;
     }
+    if (candidateOpto[i] != lastOpto[i] && now - candidateSince[i] >= 30) {
+      lastOpto[i] = candidateOpto[i];
+      optoChanged = true;
+    }
+  }
+
+  const bool commandReply = espNowReplyPending.exchange(false);
+  if (mqttConnected) {
+    fallbackActive = false;
+    if (commandReply) sendStatusToMaster();
     if (optoChanged || now - lastMqttSample >= 2000) {
       lastMqttSample = now;
       publishMqttSnapshot();
@@ -398,8 +426,8 @@ void loop() {
 
   // Use ESP-NOW when the local MQTT broker is unavailable.
   for (auto &pending : pendingFeedback) pending = {};
-  if (millis() - lastSend >= 2000) {
-    lastSend = millis();
-    sendStatusToMaster();
-  }
+  const bool periodicDue = !fallbackActive || now - lastSend >= 10000;
+  fallbackActive = true;
+  if (periodicDue) lastSend = now;
+  if (periodicDue || commandReply || optoChanged) sendStatusToMaster();
 }

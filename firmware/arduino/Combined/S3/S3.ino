@@ -10,7 +10,10 @@
 #include <Adafruit_SH110X.h>
 #include "../common/slot_mqtt.h"
 #include "../common/wifi_profiles.h"
+#include "../common/switch_target.h"
 
+constexpr uint32_t kEspNowOfflineAfterMs = 23000;
+constexpr uint32_t kParentStatusIntervalMs = 5000;
 constexpr char kFirmwareVersion[] = "v1.1.0";
 constexpr char kOtaDemoMode[] = "status-only";
 constexpr char kOtaDemoTransport[] = "wifi";
@@ -81,7 +84,6 @@ struct PortData {
   float humi = 0;
   String err = "";
   bool hasDhtSample = false;
-  String requestId = "";
 };
 
 struct NodeData {
@@ -126,7 +128,7 @@ int getActiveNodeCount() {
   unsigned long now = millis();
   int active = 0;
   for (int i = 0; i < nodeCount; i++) {
-    if (now - nodes[i].lastSeen <= 8000) {
+    if (now - nodes[i].lastSeen <= kEspNowOfflineAfterMs) {
       active++;
     }
   }
@@ -301,6 +303,10 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
     .node-box { background: #1e293b; border-radius: 14px; padding: 14px; margin-bottom: 16px; border: 1px solid #334155; }
     .node-box.master { border-color: #0284c7; }
     .node-title { font-weight: 700; font-size: 16px; color: #e2e8f0; margin-bottom: 10px; display: flex; justify-content: space-between; align-items: center; }
+    .node-meta { font-size: 12px; color: #94a3b8; margin-bottom: 8px; padding: 6px 10px; background: #0f172a; border-radius: 8px; }
+    .loss-ok { color: #34d399; font-weight: 600; }
+    .loss-warn { color: #fbbf24; font-weight: 600; }
+    .loss-bad { color: #f87171; font-weight: 600; }
     .badge-online { font-size: 11px; background: #065f46; color: #34d399; padding: 3px 8px; border-radius: 20px; }
     .badge-master { font-size: 11px; background: #0369a1; color: #bae6fd; padding: 3px 8px; border-radius: 20px; }
     .mod-card { background: #0f172a; border-radius: 10px; padding: 14px; margin-top: 10px; border-left: 4px solid #38bdf8; display: flex; justify-content: space-between; align-items: center; }
@@ -343,6 +349,14 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
       </div>
     </div>
 
+    <details class="node-box" id="diagnostics">
+      <summary>Chẩn đoán kết nối và lệnh</summary>
+      <p id="diagnostic-status">Đang đọc trạng thái S3…</p>
+      <p id="diagnostic-master">Đang đọc kết nối và lệnh của board trung tâm…</p>
+      <ul id="diagnostic-boards"></ul>
+      <h3>Sự kiện gần nhất</h3>
+      <ol id="diagnostic-events"></ol>
+    </details>
     <div id="dashboard"></div>
     <section class="charts" id="dht-charts" hidden>
       <h3>Đồ thị cảm biến DHT11</h3>
@@ -371,7 +385,8 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
     function boardIdentity(name, isMaster = false) {
       if (isMaster) return { id: 'INDOOR_S3', label: 'Trong nhà · S3', icon: '🏠' };
       const known = {
-        NODE_2: { id: 'OUTDOOR_ESP32', label: 'Ngoài trời · ESP32', icon: '🌿' },
+        NODE_1: { id: 'INDOOR_ESP32', diagnosticId: 1, label: 'Trong nhà · ESP32', icon: '🏠' },
+        NODE_2: { id: 'OUTDOOR_ESP32', diagnosticId: 2, label: 'Ngoài trời · ESP32', icon: '🌿' },
         OUTDOOR_ESP32: { id: 'OUTDOOR_ESP32', label: 'Ngoài trời · ESP32', icon: '🌿' },
         INDOOR_ESP32: { id: 'INDOOR_ESP32', label: 'Trong nhà · ESP32', icon: '🏠' },
         INDOOR_S3: { id: 'INDOOR_S3', label: 'Trong nhà · S3', icon: '🖥️' }
@@ -380,6 +395,16 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
     }
 
     function portLabel(port) { return `J${Number(port) + 2}`; }
+
+    function renderNodeStats(board) {
+      if (!board || board.age_s == null) return '';
+      const seconds = board.connected_sec;
+      const duration = seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}p ${seconds % 60}s`;
+      const pct = board.loss_pct;
+      const lossClass = pct === 0 ? 'loss-ok' : pct < 5 ? 'loss-warn' : 'loss-bad';
+      const loss = pct == null ? 'Chưa đo' : `<span class="${lossClass}">${board.lost_packets} (${pct}%)</span>`;
+      return `<div class="node-meta">Kết nối: <b>${duration}</b> · Rớt: <b>${board.disconnect_count}</b> lần · Nhận: <b>${board.rx_packets}</b> gói · Mất gói: ${loss}</div>`;
+    }
 
     function collectDhtSamples(data) {
       const boards = [{ identity: boardIdentity('', true), ports: data.master_ports || [] }];
@@ -485,6 +510,8 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
     const commandMessages = {waiting:'Đang chờ xác nhận…', confirmed:'Opto đã xác nhận',
       mismatch:'Board đã nhận lệnh · Opto chưa đổi', timeout:'Chưa nhận xác nhận'};
 
+    let statusRequest = 0;
+
     async function toggleSwitch(node, port, newState, button) {
       const key = node + ':' + port;
       if (sending.has(key)) return;
@@ -494,7 +521,15 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
       try {
         const response = await fetch(`/cmd?node=${encodeURIComponent(node)}&port=${port}&state=${newState}`);
         if (!response.ok && response.status !== 409) throw new Error('Command rejected');
-        await fetchStatus();
+        for (let attempt = 0; attempt < 5; attempt++) {
+          if (attempt) await new Promise(resolve => setTimeout(resolve, 125));
+          await fetchStatus();
+          const data = window.lastStatusData;
+          const ports = node === 'MASTER' ? data?.master_ports :
+            data?.nodes?.find(item => item.name === node)?.ports;
+          const state = ports?.find(item => item.port === port)?.opto;
+          if (state === newState) break;
+        }
       } catch (e) {
         button.textContent = 'Không gửi được lệnh';
         button.disabled = false;
@@ -516,7 +551,7 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
       if (p.mod === 'LIGHT' || p.mod === 'FAN') {
         const isLight = p.mod === 'LIGHT';
         const loadOn = p.opto === 1;
-        const nextCommand = p.cmd === 1 ? 0 : 1;
+        const nextCommand = loadOn ? 0 : 1;
         const pending = p.web_command === 'waiting' || sending.has(nodeName + ':' + p.port);
         const optoText = loadOn ? '⚡ Có điện tải' : '🔌 Ngắt tải';
         const cardClass = isLight ? 'light' : 'fan';
@@ -548,12 +583,55 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
       return `<div class="mod-card empty"><div class="mod-info"><h4>⚠️ Cổng ${portName} — Module không hợp lệ</h4><p>Kiểm tra lại module và kết nối</p></div></div>`;
     }
 
+    function renderDiagnostics(data) {
+      if (!data.diagnostics) return;
+      const { uptime_s, boards, events } = data.diagnostics;
+      document.getElementById('diagnostic-status').textContent =
+        `${data.mode} · S3 hoạt động ${uptime_s} giây · Wi-Fi router: ${data.wifi_connected ? 'Đã nối' : 'Chưa nối'} · MQTT: ${data.mqtt_connected ? 'Đã nối' : 'Chưa nối'} · Kênh ESP-NOW ${data.espnow_channel}`;
+      const boardNames = ['ESP32-S3 trong nhà', 'ESP32 trong nhà', 'ESP32 ngoài trời'];
+      const labels = { online: 'Có tín hiệu', offline: 'Mất kết nối', request: 'Gửi yêu cầu',
+        accepted: 'S3 đã nhận lệnh', confirmed: 'Opto xác nhận', mismatch: 'Opto chưa khớp', timeout: 'Hết thời gian chờ' };
+      const list = (id, values) => document.getElementById(id).replaceChildren(...values.map(value => {
+        const item = document.createElement('li');
+        item.textContent = value;
+        return item;
+      }));
+      list('diagnostic-boards', boards.map(board => {
+        const status = board.online ? 'Có tín hiệu' : board.age_s == null ? 'Chưa thấy tín hiệu' : 'Mất kết nối';
+        let line = `${boardNames[board.id]} · ${status}`;
+        if (board.age_s == null) return line;
+        line += ` · Bản tin cuối cách ${board.age_s} giây · Rớt ${board.disconnect_count} lần · Nhận ${board.rx_packets} gói`;
+        if (board.online) line += ` · Kết nối liên tục ${board.connected_sec} giây`;
+        return line + (board.loss_pct == null ? ' · Mất gói: chưa đo' :
+          ` · Mất ${board.lost_packets} gói (${board.loss_pct}%) · Khởi động lại ${board.restart_count} lần`);
+      }));
+      const master = data.diagnostics.master;
+      if (master) {
+        const duration = seconds => `${Math.floor(seconds / 60)}p ${seconds % 60}s`;
+        const link = item => `${item.online ? duration(item.connected_sec) : 'Mất kết nối'} · rớt ${item.disconnect_count} lần`;
+        const commands = master.espnow_commands;
+        document.getElementById('diagnostic-master').textContent =
+          `S3 trung tâm · Wi-Fi ${link(master.links.wifi)} · MQTT ${link(master.links.mqtt)} · ` +
+          `Lệnh ESP-NOW: ${commands.acknowledged} ACK / ${commands.requested} yêu cầu · ` +
+          `${commands.timeout} timeout · ${commands.failed} lỗi khác · tỉ lệ ACK ${commands.ack_pct == null ? 'chưa đo' : commands.ack_pct + '%'}`;
+      }
+      list('diagnostic-events', events.length ? events.map(event =>
+        `+${event.at_s}s · ${boardNames[event.board]}` +
+        (event.port ? ` J${event.port + 2}` : '') +
+        (event.request ? ` · w${event.request}` : '') + ` · ${labels[event.event] || event.event}`)
+        : ['Chưa ghi nhận sự kiện trong phiên S3 này.']);
+    }
+
     async function fetchStatus(isFullSync = false) {
+      const request = ++statusRequest;
       try {
         const url = isFullSync ? '/api/status?sync=1' : '/api/status';
-        const res = await fetch(url);
+        const res = await fetch(url, {cache: 'no-store'});
+        if (!res.ok) throw new Error('Status unavailable');
         const data = await res.json();
+        if (request !== statusRequest) return;
         window.lastStatusData = data;
+        renderDiagnostics(data);
 
         document.getElementById('net-status').innerText = `Chế độ: ${data.mode} | IP: ${data.ip}`;
         document.getElementById('node-count').innerText = `Board con đang kết nối: ${data.total_nodes}`;
@@ -577,12 +655,14 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
         } else {
           data.nodes.forEach(node => {
             const identity = boardIdentity(node.name);
+            const stats = data.diagnostics?.boards.find(board => board.id === identity.diagnosticId);
 
             html += `<div class="node-box">
               <div class="node-title">
                 <span>${identity.icon} ${identity.label}</span>
                 <span class="badge-online">Online (${node.ago}s trước)</span>
-              </div>`;
+              </div>
+              ${data.ap_active ? renderNodeStats(stats) : ''}`;
             (node.ports || []).forEach(p => { html += renderPortCard(node.name, p); });
 
             html += `</div>`;
@@ -592,12 +672,13 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
         dash.innerHTML = html;
         renderDhtCharts(data);
       } catch (e) {
+        if (request !== statusRequest) return;
         document.getElementById('net-status').innerText = 'Mất kết nối tới ESP32-S3...';
       }
     }
 
     fetchStatus();
-    setInterval(() => fetchStatus(false), 750);
+    setInterval(() => { if (!sending.size) fetchStatus(false); }, 750);
 
     setInterval(() => {
       secLeft--;
@@ -620,11 +701,206 @@ struct WebCommand {
   std::atomic<uint32_t> reply{0};
   uint32_t id = 0;
   uint32_t startedAt = 0;
+  uint32_t lastSentAt = 0;
+  uint8_t attempts = 0;
+  bool recorded = false;
   int desired = 0;
 };
 
 WebCommand webCommands[3][2];
 uint32_t webSequence = 0;
+
+struct DiagnosticEvent {
+  uint32_t at;
+  uint32_t request;
+  uint8_t board;
+  uint8_t port;
+  const char *event;
+};
+
+static DiagnosticEvent diagnosticEvents[24];
+static size_t diagnosticCount = 0;
+static size_t diagnosticNext = 0;
+struct EspNowDiagnostics {
+  uint32_t lastSeen = 0;
+  uint32_t connectedSince = 0;
+  uint32_t received = 0;
+  uint32_t sequenced = 0;
+  uint32_t lost = 0;
+  uint32_t disconnects = 0;
+  uint32_t restarts = 0;
+  uint32_t sequence = 0;
+  uint32_t bootId = 0;
+  bool online = false;
+  bool hasSequence = false;
+  bool hasBootId = false;
+
+  void expire(uint32_t now) {
+    if (online && now - lastSeen > kEspNowOfflineAfterMs) {
+      online = false;
+      ++disconnects;
+    }
+  }
+};
+
+static EspNowDiagnostics espNowDiagnostics[3];
+static portMUX_TYPE espNowDiagnosticLock = portMUX_INITIALIZER_UNLOCKED;
+static bool diagnosticOnline[3] = {true, false, false};
+
+struct LinkMetrics {
+  bool initialized = false;
+  bool online = false;
+  uint32_t connectedSince = 0;
+  uint32_t disconnects = 0;
+};
+
+struct CommandMetrics {
+  uint32_t requested = 0;
+  uint32_t acknowledged = 0;
+  uint32_t timedOut = 0;
+  uint32_t failed = 0;
+};
+
+static LinkMetrics wifiLinkMetrics;
+static LinkMetrics mqttLinkMetrics;
+static CommandMetrics espNowCommandMetrics;
+
+// Allow a fresh Opto update after the command reply, within the gateway's 3 s deadline.
+static constexpr uint32_t kOutdoorCommandTimeoutMs = 2400;
+struct OutdoorCommand {
+  char requestId[65] = {};
+  uint32_t startedAt = 0;
+  bool desired = false;
+  bool replied = false;
+  bool opto = false;
+};
+static OutdoorCommand outdoorCommands[2];
+static portMUX_TYPE outdoorCommandLock = portMUX_INITIALIZER_UNLOCKED;
+
+void recordOutdoorReply(uint8_t port, const char *request, int opto) {
+  if (opto != 0 && opto != 1) return;
+  portENTER_CRITICAL(&outdoorCommandLock);
+  auto &pending = outdoorCommands[port];
+  if (pending.requestId[0] && (strcmp(request, pending.requestId) == 0 ||
+      (!request[0] && pending.replied && opto == int(pending.desired)))) {
+    // Once confirmed, a later packet cannot undo the result.
+    if (!pending.replied || pending.opto != pending.desired) pending.opto = opto == 1;
+    pending.replied = true;
+  }
+  portEXIT_CRITICAL(&outdoorCommandLock);
+}
+
+void finishOutdoorCommands(uint32_t now) {
+  for (uint8_t port = 0; port < 2; ++port) {
+    OutdoorCommand result;
+    portENTER_CRITICAL(&outdoorCommandLock);
+    auto &pending = outdoorCommands[port];
+    if (pending.requestId[0] && ((pending.replied && pending.opto == pending.desired) ||
+        now - pending.startedAt >= kOutdoorCommandTimeoutMs)) {
+      result = pending;
+      pending = {};
+    }
+    portEXIT_CRITICAL(&outdoorCommandLock);
+    if (!result.requestId[0]) continue;
+    const bool confirmed = result.replied && result.opto == result.desired;
+    mqttRuntime.publishAck(2 + port, result.requestId, confirmed, result.opto,
+        confirmed ? nullptr : result.replied ? "feedback_mismatch" : "espnow_timeout");
+    if (confirmed) ++espNowCommandMetrics.acknowledged;
+    else if (result.replied) ++espNowCommandMetrics.failed;
+    else ++espNowCommandMetrics.timedOut;
+  }
+}
+
+
+void updateLinkMetrics(LinkMetrics &metrics, bool online, uint32_t now) {
+  if (!metrics.initialized) {
+    metrics.initialized = true;
+    metrics.online = online;
+    if (online) metrics.connectedSince = now;
+    return;
+  }
+  if (metrics.online && !online) ++metrics.disconnects;
+  if (!metrics.online && online) metrics.connectedSince = now;
+  metrics.online = online;
+}
+
+void recordCommandOutcome(const char *status) {
+  if (strcmp(status, "confirmed") == 0) ++espNowCommandMetrics.acknowledged;
+  else if (strcmp(status, "timeout") == 0) ++espNowCommandMetrics.timedOut;
+  else ++espNowCommandMetrics.failed;
+}
+
+void fillCentralDiagnostics(JsonObject target) {
+  JsonObject links = target["links"].to<JsonObject>();
+  JsonObject wifi = links["wifi"].to<JsonObject>();
+  wifi["online"] = wifiLinkMetrics.online;
+  wifi["connected_sec"] = wifiLinkMetrics.online
+      ? (millis() - wifiLinkMetrics.connectedSince) / 1000 : 0;
+  wifi["disconnect_count"] = wifiLinkMetrics.disconnects;
+  JsonObject mqtt = links["mqtt"].to<JsonObject>();
+  mqtt["online"] = mqttLinkMetrics.online;
+  mqtt["connected_sec"] = mqttLinkMetrics.online
+      ? (millis() - mqttLinkMetrics.connectedSince) / 1000 : 0;
+  mqtt["disconnect_count"] = mqttLinkMetrics.disconnects;
+
+  JsonObject commands = target["espnow_commands"].to<JsonObject>();
+  commands["requested"] = espNowCommandMetrics.requested;
+  commands["acknowledged"] = espNowCommandMetrics.acknowledged;
+  commands["timeout"] = espNowCommandMetrics.timedOut;
+  commands["failed"] = espNowCommandMetrics.failed;
+  const uint32_t completed = espNowCommandMetrics.acknowledged +
+      espNowCommandMetrics.timedOut + espNowCommandMetrics.failed;
+  if (completed) {
+    commands["ack_pct"] = round(espNowCommandMetrics.acknowledged * 1000.0 / completed) / 10.0;
+    commands["timeout_pct"] = round(espNowCommandMetrics.timedOut * 1000.0 / completed) / 10.0;
+  } else {
+    commands["ack_pct"] = nullptr;
+    commands["timeout_pct"] = nullptr;
+  }
+}
+
+void recordEspNowPacket(uint8_t board, const JsonDocument &doc) {
+  const bool hasSequence = doc["seq"].is<uint32_t>();
+  const bool hasBootId = doc["boot"].is<uint32_t>();
+  const uint32_t sequence = doc["seq"] | uint32_t(0);
+  const uint32_t bootId = doc["boot"] | uint32_t(0);
+  uint32_t missed = 0;
+  bool restarted = false;
+  portENTER_CRITICAL(&espNowDiagnosticLock);
+  const uint32_t now = millis();
+  auto &stats = espNowDiagnostics[board];
+  stats.expire(now);
+  if (!stats.online) stats.connectedSince = now;
+  stats.online = true;
+  stats.lastSeen = now;
+  ++stats.received;
+  if (hasSequence) {
+    const uint32_t distance = sequence - stats.sequence;
+    restarted = stats.hasSequence && (hasBootId && stats.hasBootId
+      ? bootId != stats.bootId : sequence < stats.sequence && distance >= 0x80000000U);
+    if (!stats.hasSequence || restarted || (distance > 0 && distance < 0x80000000U)) {
+      if (restarted) ++stats.restarts;
+      if (stats.hasSequence && !restarted) missed = distance - 1;
+      stats.lost += missed;
+      ++stats.sequenced;
+      stats.sequence = sequence;
+      stats.hasSequence = true;
+      stats.hasBootId = hasBootId;
+      stats.bootId = bootId;
+    }
+  } else {
+    stats.hasSequence = false;
+  }
+  portEXIT_CRITICAL(&espNowDiagnosticLock);
+  if (missed) Serial.printf("ESP_NOW_LOSS board=%u missed=%lu\n", board, static_cast<unsigned long>(missed));
+  if (restarted) Serial.printf("ESP_NOW_SEQUENCE_RESTART board=%u\n", board);
+}
+
+void recordDiagnostic(uint8_t board, uint8_t port, const char *event, uint32_t request = 0) {
+  diagnosticEvents[diagnosticNext] = {millis(), request, board, port, event};
+  diagnosticNext = (diagnosticNext + 1) % 24;
+  if (diagnosticCount < 24) ++diagnosticCount;
+}
 
 int webBoard(const String &name) {
   if (name == "MASTER") return 0;
@@ -637,13 +913,65 @@ const char *webCommandStatus(WebCommand &command) {
   if (!command.id) return "";
   const uint32_t reply = command.reply.load();
   if (reply / 2 == command.id) {
-    return int(reply % 2) == command.desired ? "confirmed" : "mismatch";
+    if (int(reply % 2) == command.desired) return "confirmed";
+    if (millis() - command.startedAt < 500) return "waiting";
+    command.expected.store(0);
+    return "mismatch";
   }
   if (millis() - command.startedAt < 4000) return "waiting";
   command.expected.store(0);
   return "timeout";
 }
 
+
+void executeCommand(String targetNode, int portNum, int state, const char *requestId);
+
+void retryPendingCommands() {
+  constexpr uint32_t retryIntervalMs = 250;
+  constexpr uint8_t maxAttempts = 12;
+  const uint32_t now = millis();
+  for (uint8_t board = 1; board < 3; ++board) {
+    const char *target = board == 1 ? "NODE_1" : "NODE_2";
+    for (uint8_t port = 0; port < 2; ++port) {
+      auto &command = webCommands[board][port];
+      if (!command.id || command.attempts >= maxAttempts ||
+          now - command.lastSentAt < retryIntervalMs ||
+          strcmp(webCommandStatus(command), "waiting") != 0) continue;
+      char request[16];
+      snprintf(request, sizeof(request), "w%lu", static_cast<unsigned long>(command.id));
+      executeCommand(target, port + 1, command.desired, request);
+      command.lastSentAt = now;
+      ++command.attempts;
+    }
+  }
+}
+
+void updateDiagnostics() {
+  for (uint8_t board = 1; board < 3; ++board) {
+    portENTER_CRITICAL(&espNowDiagnosticLock);
+    espNowDiagnostics[board].expire(millis());
+    const bool online = espNowDiagnostics[board].online;
+    portEXIT_CRITICAL(&espNowDiagnosticLock);
+    if (online != diagnosticOnline[board]) {
+      diagnosticOnline[board] = online;
+      recordDiagnostic(board, 0, online ? "online" : "offline");
+    }
+    for (uint8_t port = 0; port < 2; ++port) {
+      auto &command = webCommands[board][port];
+      if (!command.id || command.recorded) continue;
+      const char *status = webCommandStatus(command);
+      if (strcmp(status, "waiting") == 0) continue;
+      recordDiagnostic(board, port + 1, status, command.id);
+      recordCommandOutcome(status);
+      command.recorded = true;
+    }
+  }
+}
+
+uint32_t nextWebRequest() {
+  if (++webSequence > 0x7fffffffU) webSequence = 1;
+  return webSequence;
+}
 
 #if ESP_ARDUINO_VERSION >= ESP_ARDUINO_VERSION_VAL(3, 0, 0)
 void onDataRecv(const esp_now_recv_info_t *info, const uint8_t *incomingData, int len) {
@@ -658,6 +986,8 @@ void onDataRecv(const uint8_t *mac, const uint8_t *incomingData, int len) {
     int idx = getOrAddNode(nodeName);
     if (idx == -1) return;
 
+    const int sourceBoard = webBoard(nodeName);
+    if (sourceBoard > 0) recordEspNowPacket(sourceBoard, doc);
     nodes[idx].lastSeen = millis();
     nodes[idx].firmwareVersion = doc["fw_id"] == 110 ? "v1.1.0" : (doc["fw_id"] == 102 ? "v1.0.2" : "unknown");
     nodes[idx].otaDemoMode = "status-only";
@@ -673,6 +1003,9 @@ void onDataRecv(const uint8_t *mac, const uint8_t *incomingData, int len) {
       if (mod != "DHT11") nodes[idx].ports[pIdx].hasDhtSample = false;
       const char *request = p["request_id"] | "";
       const int board = webBoard(nodeName);
+      if (board == 2 && (mod == "LIGHT" || mod == "FAN")) {
+        recordOutdoorReply(pIdx, request, p["opto"] | -1);
+      }
       if (board > 0 && request[0] == 'w' && (mod == "LIGHT" || mod == "FAN")) {
         auto &command = webCommands[board][pIdx];
         const uint32_t id = command.expected.load();
@@ -681,8 +1014,14 @@ void onDataRecv(const uint8_t *mac, const uint8_t *incomingData, int len) {
         if (id && strcmp(request, expected) == 0) {
           command.reply.store(id * 2 + ((p["opto"] | 0) == 1));
         }
-      } else if (request[0] && request[0] != 'w') {
-        nodes[idx].ports[pIdx].requestId = p["request_id"].as<String>();
+      } else if (!request[0] && board > 0 && (mod == "LIGHT" || mod == "FAN")) {
+        auto &command = webCommands[board][pIdx];
+        const uint32_t id = command.expected.load();
+        uint32_t reply = command.reply.load();
+        if (id && reply / 2 == id && (p["opto"] | -1) != int(reply % 2) &&
+            (p["opto"] | -1) == command.desired) {
+          command.reply.compare_exchange_strong(reply, id * 2 + ((p["opto"] | 0) == 1));
+        }
       }
 
       if (mod == "LIGHT" || mod == "FAN") {
@@ -712,8 +1051,7 @@ void executeCommand(String targetNode, int portNum, int state, const char *reque
   if (targetNode.equalsIgnoreCase("MASTER")) {
     int idx = portNum - 1;
     if (localPorts[idx].currentType == MOD_SWITCH_LIGHT || localPorts[idx].currentType == MOD_SWITCH_FAN) {
-      localPorts[idx].isOn = (state == 1);
-      digitalWrite(localPorts[idx].pinControl, localPorts[idx].isOn ? HIGH : LOW);
+      switch_target::apply(localPorts[idx], state == 1);
       Serial.printf(">> [MASTER] %s Cong %d\n", state ? "BAT" : "TAT", portNum);
     }
     return;
@@ -726,7 +1064,8 @@ void executeCommand(String targetNode, int portNum, int state, const char *reque
   doc["state"] = state;
   if (requestId && requestId[0]) doc["request_id"] = requestId;
 
-  char buffer[120];
+  char buffer[160];
+  if (measureJson(doc) >= sizeof(buffer)) return;
   size_t len = serializeJson(doc, buffer);
   esp_now_send(broadcastAddress, (uint8_t *)buffer, len);
   Serial.printf(">> Gui lenh xuong %s: %s Cong %d\n", targetNode.c_str(), state ? "BAT" : "TAT", portNum);
@@ -740,10 +1079,36 @@ const char *mqttModuleKind(const String &mod) {
 }
 
 // Outdoor transmits a heartbeat every 2 seconds.
-constexpr uint32_t kOutdoorTimeoutMs = 8000;
 
 bool outdoorIsOnline(int index) {
-  return index >= 0 && millis() - nodes[index].lastSeen <= kOutdoorTimeoutMs;
+  return index >= 0 && millis() - nodes[index].lastSeen <= kEspNowOfflineAfterMs;
+}
+
+struct LocalMqttFeedback {
+  char id[65] = {};
+  uint32_t startedAt = 0;
+  uint32_t matchedAt = 0;
+  int module = 0;
+  bool target = false;
+  bool matching = false;
+};
+static LocalMqttFeedback localFeedback[2];
+
+void finishLocalMqttCommand(uint8_t slot, bool opto, uint32_t now) {
+  auto &pending = localFeedback[slot];
+  if (!pending.id[0]) return;
+  const char *error = nullptr;
+  bool confirmed = false;
+  if (localPorts[slot].currentType != pending.module) error = "module_changed";
+  else if (now - pending.startedAt >= 500) error = "feedback_mismatch";
+  else if (opto != pending.target) pending.matching = false;
+  else if (!pending.matching) {
+    pending.matching = true;
+    pending.matchedAt = now;
+  } else confirmed = now - pending.matchedAt >= 30;
+  if (!confirmed && !error) return;
+  mqttRuntime.publishAck(slot, pending.id, confirmed, opto, error);
+  pending = {};
 }
 
 void handleMqttCommand(uint8_t slotIndex, const char *requestId, bool value) {
@@ -753,11 +1118,18 @@ void handleMqttCommand(uint8_t slotIndex, const char *requestId, bool value) {
       mqttRuntime.publishAck(slotIndex, requestId, false, false, "module_not_switch");
       return;
     }
-    port.isOn = value;
-    digitalWrite(port.pinControl, value ? HIGH : LOW);
-    const bool opto = digitalRead(port.pinStatus) == LOW;
-    mqttRuntime.publishAck(slotIndex, requestId, opto == value, port.isOn,
-        opto == value ? nullptr : "feedback_mismatch");
+    auto &pending = localFeedback[slotIndex];
+    if (pending.id[0]) {
+      if (strcmp(pending.id, requestId) != 0)
+        mqttRuntime.publishAck(slotIndex, requestId, false, false, "command_pending");
+      return;
+    }
+    if (!requestId[0] || strlen(requestId) > 64) return;
+    strlcpy(pending.id, requestId, sizeof(pending.id));
+    pending.startedAt = millis();
+    pending.module = port.currentType;
+    pending.target = value;
+    switch_target::apply(port, value);
     return;
   }
 
@@ -767,13 +1139,64 @@ void handleMqttCommand(uint8_t slotIndex, const char *requestId, bool value) {
     mqttRuntime.publishAck(slotIndex, requestId, false, false, "board_offline");
     return;
   }
-  nodes[nodeIndex].ports[remotePort].requestId = requestId;
-  nodes[nodeIndex].ports[remotePort].cmd = value ? 1 : 0;
+  if (remotePort >= 2 || !requestId[0] || strlen(requestId) > 64) return;
+  portENTER_CRITICAL(&outdoorCommandLock);
+  auto &pending = outdoorCommands[remotePort];
+  const bool busy = pending.requestId[0];
+  if (!busy) {
+    strlcpy(pending.requestId, requestId, sizeof(pending.requestId));
+    pending.startedAt = millis();
+    pending.desired = value;
+  }
+  portEXIT_CRITICAL(&outdoorCommandLock);
+  if (busy) {
+    mqttRuntime.publishAck(slotIndex, requestId, false, false, "command_pending");
+    return;
+  }
+  ++espNowCommandMetrics.requested;
   executeCommand("NODE_2", remotePort + 1, value ? 1 : 0, requestId);
+}
+
+void fillDiagnosticsSnapshot(JsonDocument &doc) {
+  doc["schema_version"] = 1;
+  doc["board_id"] = "INDOOR_S3";
+  doc["uptime_s"] = millis() / 1000;
+
+  JsonArray boards = doc["boards"].to<JsonArray>();
+  static const char *boardIds[] = {"INDOOR_ESP32", "OUTDOOR_ESP32"};
+  for (uint8_t index = 1; index < 3; ++index) {
+    EspNowDiagnostics stats;
+    portENTER_CRITICAL(&espNowDiagnosticLock);
+    stats = espNowDiagnostics[index];
+    portEXIT_CRITICAL(&espNowDiagnosticLock);
+
+    JsonObject item = boards.add<JsonObject>();
+    item["board_id"] = boardIds[index - 1];
+    item["online"] = stats.online;
+    item["age_s"] = stats.received ? (millis() - stats.lastSeen) / 1000 : 0;
+    item["connected_sec"] = stats.online ? (millis() - stats.connectedSince) / 1000 : 0;
+    item["disconnect_count"] = stats.disconnects;
+    item["rx_packets"] = stats.received;
+    item["lost_packets"] = stats.lost;
+    item["restart_count"] = stats.restarts;
+    if (stats.sequenced) {
+      const double expected = static_cast<double>(stats.sequenced) + stats.lost;
+      item["loss_pct"] = round(stats.lost * 1000.0 / expected) / 10.0;
+    } else {
+      item["loss_pct"] = nullptr;
+    }
+  }
+
+  fillCentralDiagnostics(doc.as<JsonObject>());
 }
 
 void publishMqttSnapshot() {
   if (!mqttRuntime.connected()) return;
+  static const String statusBootId(esp_random(), HEX);
+  static uint32_t statusSequence = 0;
+  ++statusSequence;
+  JsonDocument diagnostics;
+  fillDiagnosticsSnapshot(diagnostics);
   for (uint8_t i = 0; i < 2; ++i) {
     const auto &p = localPorts[i];
     const bool isSwitch = p.currentType == MOD_SWITCH_LIGHT || p.currentType == MOD_SWITCH_FAN;
@@ -781,7 +1204,8 @@ void publishMqttSnapshot() {
     mqttRuntime.publishPort(i, true, mqttModuleKind(p.currentType == MOD_NONE ? "NONE" :
         p.currentType == MOD_SWITCH_LIGHT ? "LIGHT" : p.currentType == MOD_SWITCH_FAN ? "FAN" : "DHT11"),
         isSwitch, p.isOn, isSwitch && digitalRead(p.pinStatus) == LOW, hasSample,
-        p.lastTemp, p.lastHumi, p.lastErr.c_str(), ++mqttTelemetrySeq);
+        p.lastTemp, p.lastHumi, p.lastErr.c_str(), ++mqttTelemetrySeq,
+        i == 0 ? &diagnostics : nullptr, i == 0 ? statusBootId.c_str() : nullptr, statusSequence);
   }
 
   const int nodeIndex = getOrAddNode("NODE_2");
@@ -799,12 +1223,7 @@ void publishMqttSnapshot() {
     const uint8_t slot = 2 + i;
     mqttRuntime.publishPort(slot, childOnline, mqttModuleKind(p.mod), isSwitch,
         p.cmd == 1, p.opto, hasSample, p.temp, p.humi, p.err.c_str(), ++mqttTelemetrySeq);
-    if (childOnline && !p.requestId.isEmpty()) {
-      const bool confirmed = p.opto == (p.cmd == 1);
-      mqttRuntime.publishAck(slot, p.requestId.c_str(), confirmed, p.opto == 1,
-          confirmed ? nullptr : "feedback_mismatch");
-      p.requestId = "";
-    }
+
   }
 }
 
@@ -864,7 +1283,7 @@ void handleApiStatus() {
 
   for (int i = 0; i < nodeCount; i++) {
     unsigned long diff = now - nodes[i].lastSeen;
-    if (diff > 8000) continue;
+    if (diff > kEspNowOfflineAfterMs) continue;
 
     activeCount++;
     JsonObject nObj = arrNodes.add<JsonObject>();
@@ -888,9 +1307,46 @@ void handleApiStatus() {
   }
 
   doc["total_nodes"] = activeCount;
+  JsonObject diagnostics = doc["diagnostics"].to<JsonObject>();
+  diagnostics["uptime_s"] = millis() / 1000;
+  JsonArray diagBoards = diagnostics["boards"].to<JsonArray>();
+  for (uint8_t board = 0; board < 3; ++board) {
+    JsonObject item = diagBoards.add<JsonObject>();
+    item["id"] = board;
+    item["online"] = true;
+    if (board == 0) continue;
+    portENTER_CRITICAL(&espNowDiagnosticLock);
+    const auto stats = espNowDiagnostics[board];
+    const uint32_t sampleTime = millis();
+    portEXIT_CRITICAL(&espNowDiagnosticLock);
+    item["online"] = stats.online;
+    if (!stats.received) continue;
+    item["age_s"] = (sampleTime - stats.lastSeen) / 1000;
+    item["connected_sec"] = stats.online ? (sampleTime - stats.connectedSince) / 1000 : 0;
+    item["disconnect_count"] = stats.disconnects;
+    item["rx_packets"] = stats.received;
+    item["restart_count"] = stats.restarts;
+    if (stats.sequenced) {
+      item["lost_packets"] = stats.lost;
+      const double expected = static_cast<double>(stats.sequenced) + stats.lost;
+      item["loss_pct"] = round(stats.lost * 1000.0 / expected) / 10.0;
+    }
+  }
+  fillCentralDiagnostics(diagnostics["master"].to<JsonObject>());
+  JsonArray events = diagnostics["events"].to<JsonArray>();
+  for (size_t i = 0; i < diagnosticCount; ++i) {
+    const auto &entry = diagnosticEvents[(diagnosticNext + 23 - i) % 24];
+    JsonObject event = events.add<JsonObject>();
+    event["at_s"] = entry.at / 1000;
+    event["board"] = entry.board;
+    event["port"] = entry.port;
+    event["request"] = entry.request;
+    event["event"] = entry.event;
+  }
 
   String out;
   serializeJson(doc, out);
+  server.sendHeader("Cache-Control", "no-store");
   server.send(200, "application/json", out);
 }
 
@@ -912,7 +1368,10 @@ void handleWebCmd() {
       server.send(422, "text/plain", "Module is not a switch");
       return;
     }
+    const uint32_t request = nextWebRequest();
+    recordDiagnostic(board, port + 1, "request", request);
     executeCommand(node, port + 1, state);
+    recordDiagnostic(board, port + 1, "accepted", request);
     server.send(200, "text/plain", "OK");
     return;
   }
@@ -934,10 +1393,14 @@ void handleWebCmd() {
     return;
   }
 
-  if (++webSequence > 0x7fffffffU) webSequence = 1;
-  command.id = webSequence;
+  command.id = nextWebRequest();
+  command.recorded = false;
+  ++espNowCommandMetrics.requested;
+  recordDiagnostic(board, port + 1, "request", command.id);
   command.desired = state;
   command.startedAt = millis();
+  command.lastSentAt = command.startedAt;
+  command.attempts = 1;
   command.reply.store(0);
   command.expected.store(command.id);
   char request[16];
@@ -1127,11 +1590,31 @@ void setup() {
   Serial.println("=== BOARD CHU ESP32-S3 + SH1106 SAN SANG ===");
 }
 
+void publishParentWifiStatus() {
+  static uint32_t lastSent = 0;
+  static bool sent = false;
+  static bool lastOnline = false;
+  const uint32_t now = millis();
+  const bool online = WiFi.status() == WL_CONNECTED;
+  if (sent && online == lastOnline && now - lastSent < kParentStatusIntervalMs) return;
+  const char *payload = online ? R"({"type":"parent_wifi","online":true})"
+                               : R"({"type":"parent_wifi","online":false})";
+  esp_now_send(broadcastAddress, reinterpret_cast<const uint8_t *>(payload), strlen(payload));
+  sent = true;
+  lastOnline = online;
+  lastSent = now;
+}
+
 void loop() {
   scanAndReadLocalPorts();
   maintainWifiAndMode();
+  updateLinkMetrics(wifiLinkMetrics, WiFi.status() == WL_CONNECTED, millis());
+  updateLinkMetrics(mqttLinkMetrics, mqttRuntime.connected(), millis());
+  publishParentWifiStatus();
+  updateDiagnostics();
   server.handleClient();
   handleSerialCommand();
+  retryPendingCommands();
 
   static uint32_t lastMqttSample = 0;
   static bool lastOpto[2] = {};
@@ -1143,6 +1626,7 @@ void loop() {
     const auto &port = localPorts[i];
     const bool isSwitch = port.currentType == MOD_SWITCH_LIGHT || port.currentType == MOD_SWITCH_FAN;
     const bool opto = isSwitch && digitalRead(port.pinStatus) == LOW;
+    finishLocalMqttCommand(i, opto, now);
     if (opto != candidateOpto[i]) {
       candidateOpto[i] = opto;
       candidateSince[i] = now;
@@ -1152,6 +1636,7 @@ void loop() {
       optoChanged = true;
     }
   }
+  finishOutdoorCommands(millis());
   const bool outdoorUpdated = outdoorUpdatePending.exchange(false);
   static bool lastPublishedOutdoorOnline = false;
   bool outdoorOnline = false;

@@ -2,6 +2,15 @@
 
 #include <WiFi.h>
 #include "../../../include/network_config.h"
+#if __has_include("../../../include/wifi.local.h")
+#include "../../../include/wifi.local.h"
+#endif
+#ifndef SMART_HOME_WIFI_SSID
+#define SMART_HOME_WIFI_SSID ""
+#endif
+#ifndef SMART_HOME_WIFI_PASSWORD
+#define SMART_HOME_WIFI_PASSWORD ""
+#endif
 
 constexpr char kHotspotMqttHost[] = "10.74.21.165";  // Test hotspot broker; home profile remains provisioned.
 constexpr uint32_t kWifiRetryIntervalMs = 60000;  // Reduce STA scans that interrupt ESP-NOW in backup mode.
@@ -15,11 +24,17 @@ class WifiProfiles {
   void begin(const network_config::Config *home) {
     profiles_[0] = {};
     profiles_[1] = {};
-    hasHome_ = home && home->ssid[0] && home->host[0];
+    const bool localHomeConfigured = SMART_HOME_WIFI_SSID[0] != '\0';
+    hasHome_ = localHomeConfigured || (home && home->ssid[0] && home->host[0]);
     if (hasHome_) {
-      strlcpy(profiles_[0].ssid, home->ssid, sizeof(profiles_[0].ssid));
-      strlcpy(profiles_[0].password, home->wifiPassword, sizeof(profiles_[0].password));
-      strlcpy(profiles_[0].host, home->host, sizeof(profiles_[0].host));
+      if (localHomeConfigured) {
+        strlcpy(profiles_[0].ssid, SMART_HOME_WIFI_SSID, sizeof(profiles_[0].ssid));
+        strlcpy(profiles_[0].password, SMART_HOME_WIFI_PASSWORD, sizeof(profiles_[0].password));
+      } else {
+        strlcpy(profiles_[0].ssid, home->ssid, sizeof(profiles_[0].ssid));
+        strlcpy(profiles_[0].password, home->wifiPassword, sizeof(profiles_[0].password));
+      }
+      if (home) strlcpy(profiles_[0].host, home->host, sizeof(profiles_[0].host));
     }
     hasHotspot_ = network_config::loadHotspot(profiles_[1]);
     if (hasHotspot_ && hasHome_ && strcmp(profiles_[0].ssid, profiles_[1].ssid) == 0) {
@@ -30,7 +45,10 @@ class WifiProfiles {
     }
 
     Preferences prefs;
-    if (prefs.begin(network_config::kNamespace, true)) {
+    if (localHomeConfigured) {
+      last_ = 0;
+      hotspotOnly_ = false;
+    } else if (prefs.begin(network_config::kNamespace, true)) {
       last_ = prefs.getUChar(network_config::kLastWifiKey, 0);
       hotspotOnly_ = prefs.getBool(network_config::kWifiTestKey, false) && hasHotspot_;
     }
@@ -115,6 +133,7 @@ class WifiProfiles {
 
   uint8_t nextCandidate() const {
     if (hotspotOnly_ && hasHotspot_) return 1;
+    if (SMART_HOME_WIFI_SSID[0] != '\0') return 0;
     for (uint8_t offset = 1; offset <= 2; ++offset) {
       const uint8_t candidate = (candidate_ + offset) % 2;
       if (profileAvailable(candidate)) return candidate;

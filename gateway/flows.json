@@ -2307,5 +2307,224 @@
     "wires": [],
     "className": "",
     "head": ""
+  },
+  {
+    "id": "test-evidence-tab",
+    "type": "tab",
+    "label": "Test evidence",
+    "disabled": false
+  },
+  {
+    "id": "test-evidence-http",
+    "type": "http in",
+    "z": "test-evidence-tab",
+    "name": "Read test evidence",
+    "url": "/smart-home/evidence",
+    "method": "get",
+    "x": 160,
+    "y": 260,
+    "wires": [
+      [
+        "test-evidence-read"
+      ]
+    ]
+  },
+  {
+    "id": "test-evidence-read",
+    "type": "function",
+    "z": "test-evidence-tab",
+    "name": "Read saved report or command history",
+    "outputs": 1,
+    "x": 430,
+    "y": 260,
+    "wires": [
+      [
+        "test-evidence-response"
+      ]
+    ],
+    "func": "msg.headers = { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' };\ntry {\n    const evidence = global.get('evidence');\n    if (!evidence) throw new Error('Configure the evidence module in Node-RED settings');\n    const query = Object.fromEntries(Object.entries(msg.req.query).filter(([, value]) => typeof value === 'string'));\n    const [status, type, payload, filename] = evidence.response(query);\n    msg.statusCode = status;\n    msg.headers['Content-Type'] = type;\n    if (filename) msg.headers['Content-Disposition'] = 'attachment; filename=\"' + filename + '\"';\n    msg.payload = payload;\n} catch (error) {\n    node.warn('Evidence read failed: ' + (error.code || error.name));\n    msg.statusCode = 503;\n    msg.payload = { error: 'Báo cáo chưa khả dụng' };\n}\nreturn msg;"
+  },
+  {
+    "id": "test-evidence-response",
+    "type": "http response",
+    "z": "test-evidence-tab",
+    "name": "",
+    "statusCode": "",
+    "headers": {},
+    "x": 700,
+    "y": 260,
+    "wires": []
+  },
+  {
+    "id": "test-diag-mqtt",
+    "type": "mqtt in",
+    "z": "test-evidence-tab",
+    "name": "S3 diagnostics in status",
+    "topic": "home/INDOOR_S3_J3/status",
+    "qos": "1",
+    "datatype": "utf8",
+    "broker": "lan-broker",
+    "nl": false,
+    "rap": true,
+    "rh": 0,
+    "inputs": 0,
+    "x": 180,
+    "y": 360,
+    "wires": [
+      [
+        "test-diag-route",
+        "s3-mqtt-debug-count"
+      ]
+    ]
+  },
+  {
+    "id": "test-diag-route",
+    "type": "function",
+    "z": "test-evidence-tab",
+    "name": "Validate S3 diagnostics",
+    "func": "function normalizeDiagnostics(input, observedAt = new Date().toISOString()) {\n    const count = value => Number.isSafeInteger(value) && value >= 0;\n    const percent = value => value === null || (typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 100);\n    if (!input || input.schema_version !== 1 || input.board_id !== 'INDOOR_S3' ||\n        !count(input.uptime_s) || !Array.isArray(input.boards) || input.boards.length !== 2 ||\n        !input.links || !input.espnow_commands) return null;\n    const children = {};\n    for (const item of input.boards) {\n        if (!['INDOOR_ESP32', 'OUTDOOR_ESP32'].includes(item?.board_id) ||\n            children[item.board_id] || typeof item.online !== 'boolean' ||\n            !count(item.age_s) || !count(item.connected_sec) || !count(item.disconnect_count) ||\n            !count(item.rx_packets) || !count(item.lost_packets) || !count(item.restart_count) || !percent(item.loss_pct)) return null;\n        children[item.board_id] = {\n            online: item.online, age_s: item.age_s, connected_sec: item.connected_sec,\n            disconnect_count: item.disconnect_count, rx_packets: item.rx_packets,\n            lost_packets: item.lost_packets, restart_count: item.restart_count, loss_pct: item.loss_pct,\n        };\n    }\n    if (!children.INDOOR_ESP32 || !children.OUTDOOR_ESP32) return null;\n    const links = {};\n    for (const name of ['wifi', 'mqtt']) {\n        const item = input.links[name];\n        if (!item || typeof item.online !== 'boolean' || !count(item.connected_sec) || !count(item.disconnect_count)) return null;\n        links[name] = { online: item.online, connected_sec: item.connected_sec, disconnect_count: item.disconnect_count };\n    }\n    const commands = input.espnow_commands;\n    if (![commands.requested, commands.acknowledged, commands.timeout, commands.failed].every(count) ||\n        commands.acknowledged + commands.timeout + commands.failed > commands.requested ||\n        !percent(commands.ack_pct) || !percent(commands.timeout_pct)) return null;\n    return {\n        schema_version: 1, board_id: 'INDOOR_S3', uptime_s: input.uptime_s, observedAt,\n        boards: children, links,\n        espnow_commands: {\n            requested: commands.requested, acknowledged: commands.acknowledged,\n            timeout: commands.timeout, failed: commands.failed,\n            ack_pct: commands.ack_pct, timeout_pct: commands.timeout_pct,\n        },\n    };\n}\n\nif (msg.topic !== 'home/INDOOR_S3_J3/status') return null;\ntry {\n    const sample = typeof msg.payload === 'string' ? JSON.parse(msg.payload) : msg.payload;\n    const diagnostics = normalizeDiagnostics(sample?.diagnostics);\n    if (!diagnostics) return null;\n    msg.diagnostics = diagnostics;\n    msg.diagnosticsRetained = msg.retain === true;\n    return msg;\n} catch (error) {\n    node.warn('S3 diagnostics ignored: ' + (error.name || 'invalid payload'));\n    return null;\n}",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 440,
+    "y": 360,
+    "wires": [
+      [
+        "device-diag-s3",
+        "device-diag-outdoor"
+      ]
+    ]
+  },
+  {
+    "id": "device-diag-s3",
+    "type": "ui-template",
+    "z": "local-ui",
+    "group": "indoor-s3-group",
+    "name": "Debug s3",
+    "order": -1,
+    "width": 12,
+    "height": 0,
+    "templateScope": "local",
+    "format": "<template>\n  <div class=\"device-debug\">\n    <span v-if=\"!d\">Chưa có số liệu chẩn đoán</span>\n    <template v-else>\n      Wi-Fi: {{ link(d.links.wifi) }}<br>\n      Lệnh ESP-NOW: {{ completed }} lệnh đã có kết quả · {{ commands.acknowledged }} ACK · {{ commands.timeout }} timeout · {{ commands.failed }} Opto chưa khớp\n      <span v-if=\"completed && commands.ack_pct != null\"> · Tỉ lệ ACK: {{ commands.acknowledged }}/{{ completed }} ({{ commands.ack_pct.toLocaleString('vi-VN', { maximumFractionDigits: 1 }) }}%)</span>\n      <span v-else> · Chưa có tỷ lệ ACK</span>\n      <span v-if=\"msg.diagnosticsRetained || now - Date.parse(d.observedAt) > 10000\"> · Mẫu cũ</span>\n    </template>\n  </div>\n</template>\n<script>\nexport default {\n  data() { return { now: Date.now() }; },\n  computed: {\n    d() { return this.msg?.diagnostics; },\n    commands() { return this.d?.espnow_commands; },\n    completed() { const c = this.commands; return c ? c.acknowledged + c.timeout + c.failed : 0; }\n  },\n  mounted() { this.clock = setInterval(() => { this.now = Date.now(); }, 1000); },\n  unmounted() { clearInterval(this.clock); },\n  methods: {\n    duration(s) { return Math.floor(s / 60) + 'p ' + s % 60 + 's'; },\n    link(item) { return (item.online ? this.duration(item.connected_sec) : 'Mất kết nối') + ' · Mất kết nối: ' + item.disconnect_count + ' lần'; }\n  }\n};\n</script>\n<style>.device-debug{padding:4px 8px;font-size:.875rem;line-height:1.4}</style>\n",
+    "x": 0,
+    "y": 0,
+    "wires": [
+      []
+    ]
+  },
+  {
+    "id": "device-diag-indoor",
+    "type": "ui-template",
+    "z": "local-ui",
+    "group": "indoor-esp32-group",
+    "name": "Debug indoor",
+    "order": -1,
+    "width": 12,
+    "height": 0,
+    "templateScope": "local",
+    "format": "<template>\n  <div class=\"device-debug\">\n    <span v-if=\"!stats\">Chưa có bản tin MQTT mới từ Base Indoor</span>\n    <span v-else>\n      MQTT: {{ online ? duration(stats.last - stats.since) : 'Mất kết nối' }} ·\n      Mất kết nối: {{ stats.drops + (online ? 0 : 1) }} lần · Nhận: {{ stats.received }} gói ·\n      Mất gói: {{ stats.measured < 2 ? 'Chưa đo' : stats.lost + ' gói (' + (100 * stats.lost / (stats.measured + stats.lost)).toFixed(1) + '%)' }}\n    </span>\n  </div>\n</template>\n<script>\nexport default {\n  data() { return { now: Date.now() }; },\n  computed: {\n    stats() { return this.msg?.indoorDebug; },\n    online() { return this.stats && this.now - this.stats.last <= 10000; }\n  },\n  mounted() { this.clock = setInterval(() => { this.now = Date.now(); }, 1000); },\n  unmounted() { clearInterval(this.clock); },\n  methods: {\n    duration(ms) {\n      const s = Math.floor(ms / 1000);\n      return Math.floor(s / 60) + 'p ' + s % 60 + 's';\n    }\n  }\n};\n</script>\n<style>.device-debug{padding:4px 8px;font-size:.875rem;line-height:1.4}</style>\n",
+    "x": 0,
+    "y": 0,
+    "wires": [
+      []
+    ]
+  },
+  {
+    "id": "device-diag-outdoor",
+    "type": "ui-template",
+    "z": "local-ui",
+    "group": "outdoor-switch-group",
+    "name": "Debug outdoor",
+    "order": -1,
+    "width": 12,
+    "height": 0,
+    "templateScope": "local",
+    "format": "<template>\n  <div class=\"device-debug\">\n    <span v-if=\"!d\">Chưa có số liệu chẩn đoán</span>\n    <template v-else>\n      Kết nối liên tục: {{ b.online ? duration(b.connected_sec) : 'Mất kết nối' }} · Mất kết nối: {{ b.disconnect_count }} lần · Nhận: {{ b.rx_packets }} gói · Mất gói: <b :style=\"{color: b.loss_pct > 0 ? '#d97706' : 'inherit'}\">{{ b.loss_pct == null ? (b.rx_packets === 0 ? 'Chưa nhận gói ESP-NOW' : 'Chưa có số thứ tự gói') : b.lost_packets + ' gói (' + b.loss_pct + '%)' }}</b>\n      <span v-if=\"msg.diagnosticsRetained || now - Date.parse(d.observedAt) > 10000\"> · Mẫu cũ</span>\n    </template>\n  </div>\n</template>\n<script>\nexport default {\n  data() { return { now: Date.now() }; },\n  computed: {\n    d() { return this.msg?.diagnostics; },\n    b() { return this.d?.boards.OUTDOOR_ESP32; }\n  },\n  mounted() { this.clock = setInterval(() => { this.now = Date.now(); }, 1000); },\n  unmounted() { clearInterval(this.clock); },\n  methods: {\n    duration(s) { return Math.floor(s / 60) + 'p ' + s % 60 + 's'; },\n    link(item) { return (item.online ? this.duration(item.connected_sec) : 'Mất kết nối') + ' · Mất kết nối: ' + item.disconnect_count + ' lần'; }\n  }\n};\n</script>\n<style>.device-debug{padding:4px 8px;font-size:.875rem;line-height:1.4}</style>\n",
+    "x": 0,
+    "y": 0,
+    "wires": [
+      []
+    ]
+  },
+  {
+    "id": "indoor-debug-mqtt",
+    "type": "mqtt in",
+    "z": "test-evidence-tab",
+    "name": "Base Indoor MQTT status",
+    "topic": "home/INDOOR_ESP32_J3/status",
+    "qos": "1",
+    "datatype": "utf8",
+    "broker": "lan-broker",
+    "nl": false,
+    "rap": true,
+    "rh": 0,
+    "inputs": 0,
+    "x": 180,
+    "y": 440,
+    "wires": [
+      [
+        "indoor-debug-count"
+      ]
+    ]
+  },
+  {
+    "id": "indoor-debug-count",
+    "type": "function",
+    "z": "test-evidence-tab",
+    "name": "Count Base Indoor MQTT status",
+    "func": "\nif (msg.retain === true) return null;\nlet sample;\ntry { sample = JSON.parse(msg.payload); } catch { return null; }\nif (sample?.board_id !== 'INDOOR_ESP32' || sample.online !== true) return null;\nconst now = Date.now();\nconst stats = context.get('stats') || { last: 0, since: now, drops: 0, received: 0, lost: 0, measured: 0 };\nif (stats.last && now - stats.last > 10000) {\n    stats.drops++;\n    stats.since = now;\n}\nstats.last = now;\nconst seq = sample.status_seq;\nif (typeof sample.boot_id === 'string' && Number.isInteger(seq) && seq >= 0 && seq <= 0xffffffff) {\n    if (stats.boot === sample.boot_id) {\n        const delta = (seq - stats.seq) >>> 0;\n        if (delta === 0 || delta >= 0x80000000) return null;\n        stats.lost += delta - 1;\n    }\n    stats.boot = sample.boot_id;\n    stats.seq = seq;\n    stats.measured++;\n}\nstats.received++;\ncontext.set('stats', stats);\nreturn { indoorDebug: stats };\n",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 440,
+    "y": 440,
+    "wires": [
+      [
+        "device-diag-indoor"
+      ]
+    ]
+  },
+  {
+    "id": "s3-mqtt-debug-count",
+    "type": "function",
+    "z": "test-evidence-tab",
+    "name": "Count S3 MQTT status",
+    "func": "\nif (msg.retain === true) return null;\nlet sample;\ntry { sample = JSON.parse(msg.payload); } catch { return null; }\nif (sample?.board_id !== 'INDOOR_S3' || sample.online !== true) return null;\nconst now = Date.now();\nconst stats = context.get('stats') || { last: 0, since: now, drops: 0, received: 0, lost: 0, measured: 0 };\nif (stats.last && now - stats.last > 10000) {\n    stats.drops++;\n    stats.since = now;\n}\nstats.last = now;\nconst seq = sample.status_seq;\nif (typeof sample.boot_id === 'string' && Number.isInteger(seq) && seq >= 0 && seq <= 0xffffffff) {\n    if (stats.boot === sample.boot_id) {\n        const delta = (seq - stats.seq) >>> 0;\n        if (delta === 0 || delta >= 0x80000000) return null;\n        stats.lost += delta - 1;\n    }\n    stats.boot = sample.boot_id;\n    stats.seq = seq;\n    stats.measured++;\n}\nstats.received++;\ncontext.set('stats', stats);\nreturn { s3MqttDebug: stats };\n",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 440,
+    "y": 500,
+    "wires": [
+      [
+        "device-diag-s3-mqtt"
+      ]
+    ]
+  },
+  {
+    "id": "device-diag-s3-mqtt",
+    "type": "ui-template",
+    "z": "local-ui",
+    "group": "indoor-s3-group",
+    "name": "Debug S3 MQTT",
+    "order": 0,
+    "width": 12,
+    "height": 0,
+    "templateScope": "local",
+    "format": "<template>\n  <div class=\"device-debug\">\n    <span v-if=\"!stats\">Chưa có bản tin MQTT mới từ S3</span>\n    <span v-else>\n      MQTT: {{ online ? duration(stats.last - stats.since) : 'Mất kết nối' }} ·\n      Mất kết nối: {{ stats.drops + (online ? 0 : 1) }} lần · Nhận: {{ stats.received }} gói ·\n      Mất gói: {{ stats.measured < 2 ? 'Chưa đo' : stats.lost + ' gói (' + (100 * stats.lost / (stats.measured + stats.lost)).toFixed(1) + '%)' }}\n    </span>\n  </div>\n</template>\n<script>\nexport default {\n  data() { return { now: Date.now() }; },\n  computed: {\n    stats() { return this.msg?.s3MqttDebug; },\n    online() { return this.stats && this.now - this.stats.last <= 10000; }\n  },\n  mounted() { this.clock = setInterval(() => { this.now = Date.now(); }, 1000); },\n  unmounted() { clearInterval(this.clock); },\n  methods: {\n    duration(ms) {\n      const s = Math.floor(ms / 1000);\n      return Math.floor(s / 60) + 'p ' + s % 60 + 's';\n    }\n  }\n};\n</script>\n<style>.device-debug{padding:4px 8px;font-size:.875rem;line-height:1.4}</style>\n",
+    "x": 0,
+    "y": 0,
+    "wires": [
+      []
+    ]
   }
 ]

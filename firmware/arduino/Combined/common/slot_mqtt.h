@@ -32,7 +32,7 @@ class Runtime {
     addSlot(slotJ4, boardId, "J4");
     configured_ = network_config::load(config_);
     if (!configured_) return false;
-    mqtt_.setBufferSize(768);
+    mqtt_.setBufferSize(kJsonPayloadCapacity + 80);
     mqtt_.setCallback(&Runtime::messageThunk);
     instance() = this;
     return true;
@@ -137,7 +137,9 @@ class Runtime {
 
   void publishPort(uint8_t i, bool online, const char *kind, bool isSwitch,
                    bool switchState, int opto, bool hasSample, float temperature,
-                   float humidity, const char *error, uint32_t sequence) {
+                   float humidity, const char *error, uint32_t sequence,
+                   const JsonDocument *diagnostics = nullptr,
+                   const char *statusBootId = nullptr, uint32_t statusSequence = 0) {
     if (i >= slotCount_ || !mqtt_.connected()) return;
     const char *normalizedKind = (strcmp(kind, "light_switch") == 0 ||
                                   strcmp(kind, "fan_switch") == 0) ? "switch" : kind;
@@ -152,6 +154,11 @@ class Runtime {
     status["ota_demo_transport"] = slots_[i].otaDemoTransport;
     status["uptime_s"] = millis() / 1000;
     status["rssi"] = WiFi.status() == WL_CONNECTED ? WiFi.RSSI() : 0;
+    if (diagnostics) status["diagnostics"] = *diagnostics;
+    if (statusBootId) {
+      status["boot_id"] = statusBootId;
+      status["status_seq"] = statusSequence;
+    }
     publishJson(i, "status", status, true);
 
     if (!online) return;
@@ -249,9 +256,12 @@ class Runtime {
     publishJson(i, "info", info, true);
   }
 
+  // Status from S3 includes both child counters and the coordinator metrics.
+  static constexpr size_t kJsonPayloadCapacity = 1536;
+
   void publishJson(uint8_t i, const char *kind, JsonDocument &doc, bool retain) {
     char topic[64];
-    char payload[512];
+    char payload[kJsonPayloadCapacity];
     snprintf(topic, sizeof(topic), "home/%s/%s", slots_[i].moduleId, kind);
     const size_t length = serializeJson(doc, payload, sizeof(payload));
     if (length && length < sizeof(payload)) mqtt_.publish(topic, payload, retain);

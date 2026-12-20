@@ -8,6 +8,9 @@
 #include "../../../include/network_config.h"
 #include "../common/wifi_profiles.h"
 #include "../common/switch_target.h"
+#include "../common/heartbeat_clock.h"
+
+HeartbeatClock gatewayHeartbeat;
 
 // ================= CẤU HÌNH BOARD CON =================
 // Đổi thành "NODE_2" khi nạp cho board con thứ 2!
@@ -144,6 +147,8 @@ void sendStatusToMaster() {
   doc["name"] = NODE_NAME;
   doc["seq"] = ++sequence;
   doc["boot"] = bootId;
+  // Leave room for a full MQTT request ID in the 250-byte radio packet.
+  if (parentWifiOnline.load()) doc["h5"] = gatewayHeartbeat.sequence();
   doc["fw_id"] = kFirmwareVersionId;
   JsonArray arr = doc["ports"].to<JsonArray>();
 
@@ -186,16 +191,26 @@ void sendStatusToMaster() {
   }
 
   char buffer[ESP_NOW_MAX_DATA_LEN];
+  bool sentAck = false;
+  bool deferredAck = false;
+  bool repeatHeartbeat = false;
   for (int i = 0; i < 2; ++i) {
     if (ackRequestId[i].isEmpty()) continue;
     JsonObject port = arr[i].as<JsonObject>();
     port["request_id"] = ackRequestId[i];
+    const bool omitHeartbeat = doc["h5"].is<uint32_t>() && measureJson(doc) > sizeof(buffer);
+    if (omitHeartbeat) doc.remove("h5");
     if (measureJson(doc) > sizeof(buffer)) {
       port.remove("request_id");
+      if (omitHeartbeat) doc["h5"] = gatewayHeartbeat.sequence();
+      deferredAck = true;
       continue;
     }
+    repeatHeartbeat |= omitHeartbeat;
+    sentAck = true;
     ackRequestId[i] = "";
   }
+  if (repeatHeartbeat || (sentAck && deferredAck)) commandStatusPending.store(true);
   const size_t expectedLength = measureJson(doc);
   if (expectedLength > sizeof(buffer)) return;
   const size_t len = serializeJson(doc, buffer);
@@ -316,12 +331,15 @@ void loop() {
   }
 
   static bool lastOpto[2] = {};
+  static ModuleType lastModule[2] = {};
   static bool candidateOpto[2] = {};
   static unsigned long candidateSince[2] = {};
   const unsigned long now = millis();
   bool optoChanged = false;
   for (uint8_t i = 0; i < 2; ++i) {
     const auto &port = ports[i];
+    if (parentWifiOnline.load() && lastModule[i] != port.currentType) commandStatusPending.store(true);
+    lastModule[i] = port.currentType;
     const bool isSwitch = port.currentType == MOD_SWITCH_LIGHT || port.currentType == MOD_SWITCH_FAN;
     const bool opto = isSwitch && digitalRead(port.pinStatus) == LOW;
     if (opto != candidateOpto[i]) {
@@ -335,12 +353,19 @@ void loop() {
   }
   updateParentChannel();
   if (optoChanged) commandStatusPending.store(true);
-  const unsigned long statusInterval = parentWifiOnline.load() ? 2000 : 10000;
-  const unsigned long sendInterval = searchingChannel || consecutiveFailures ? 600 : statusInterval;
+  static bool heartbeatPending = false;
+  const bool heartbeatDue = gatewayHeartbeat.update(now);
+  const bool onlineParent = parentWifiOnline.load();
+  static bool wasOnlineParent = false;
+  heartbeatPending = onlineParent && (heartbeatPending || heartbeatDue || !wasOnlineParent);
+  wasOnlineParent = onlineParent;
+  const bool recovering = searchingChannel || consecutiveFailures;
+  const unsigned long sendInterval = recovering ? 600 : 10000;
   if (!sendInFlight) {
-    const bool periodicDue = now - lastSend >= sendInterval;
-    if (commandStatusPending.exchange(false) || periodicDue) {
-      if (periodicDue) lastSend = now;
+    const bool periodicDue = (recovering || !onlineParent) && now - lastSend >= sendInterval;
+    if (commandStatusPending.exchange(false) || periodicDue || heartbeatPending) {
+      if (periodicDue || onlineParent) lastSend = now;
+      heartbeatPending = false;
       sendStatusToMaster();
     }
   }

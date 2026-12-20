@@ -11,6 +11,9 @@
 #include "../common/slot_mqtt.h"
 #include "../common/wifi_profiles.h"
 #include "../common/switch_target.h"
+#include "../common/heartbeat_clock.h"
+
+HeartbeatClock gatewayHeartbeat;
 
 constexpr uint32_t kEspNowOfflineAfterMs = 23000;
 constexpr uint32_t kParentStatusIntervalMs = 5000;
@@ -301,6 +304,11 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
     .sync-info { font-size: 12px; color: #94a3b8; display: flex; align-items: center; gap: 8px; }
     .btn-sync { background: #0284c7; color: #fff; border: none; padding: 5px 10px; border-radius: 6px; font-size: 12px; font-weight: 600; cursor: pointer; }
     .node-box { background: #1e293b; border-radius: 14px; padding: 14px; margin-bottom: 16px; border: 1px solid #334155; }
+    #diagnostics summary { cursor: pointer; font-weight: 600; }
+    .diagnostic-list { list-style: none; padding: 0; margin: 10px 0 0; font-size: 13px; }
+    .diagnostic-list li + li { margin-top: 6px; }
+    .diagnostic-details { color: #cbd5e1; font-size: 12px; }
+    .diagnostic-details p, .diagnostic-details ul, .diagnostic-details ol { margin: 6px 0; }
     .node-box.master { border-color: #0284c7; }
     .node-title { font-weight: 700; font-size: 16px; color: #e2e8f0; margin-bottom: 10px; display: flex; justify-content: space-between; align-items: center; }
     .node-meta { font-size: 12px; color: #94a3b8; margin-bottom: 8px; padding: 6px 10px; background: #0f172a; border-radius: 8px; }
@@ -350,12 +358,16 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
     </div>
 
     <details class="node-box" id="diagnostics">
-      <summary>Chẩn đoán kết nối và lệnh</summary>
-      <p id="diagnostic-status">Đang đọc trạng thái S3…</p>
-      <p id="diagnostic-master">Đang đọc kết nối và lệnh của board trung tâm…</p>
-      <ul id="diagnostic-boards"></ul>
-      <h3>Sự kiện gần nhất</h3>
-      <ol id="diagnostic-events"></ol>
+      <summary>Chẩn đoán</summary>
+      <ul class="diagnostic-list" id="diagnostic-boards"></ul>
+      <p id="diagnostic-master" class="node-meta">Đang đọc số liệu…</p>
+      <details class="diagnostic-details">
+        <summary>Chi tiết và nhật ký</summary>
+        <p id="diagnostic-status"></p>
+        <p id="diagnostic-links"></p>
+        <ul id="diagnostic-board-details"></ul>
+        <ol id="diagnostic-events"></ol>
+      </details>
     </details>
     <div id="dashboard"></div>
     <section class="charts" id="dht-charts" hidden>
@@ -585,35 +597,36 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
 
     function renderDiagnostics(data) {
       if (!data.diagnostics) return;
-      const { uptime_s, boards, events } = data.diagnostics;
-      document.getElementById('diagnostic-status').textContent =
-        `${data.mode} · S3 hoạt động ${uptime_s} giây · Wi-Fi router: ${data.wifi_connected ? 'Đã nối' : 'Chưa nối'} · MQTT: ${data.mqtt_connected ? 'Đã nối' : 'Chưa nối'} · Kênh ESP-NOW ${data.espnow_channel}`;
-      const boardNames = ['ESP32-S3 trong nhà', 'ESP32 trong nhà', 'ESP32 ngoài trời'];
+      const { uptime_s, boards, events, master } = data.diagnostics;
+      const boardNames = ['S3', 'Trong nhà', 'Ngoài trời'];
+      const duration = seconds => seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}p ${seconds % 60}s`;
       const labels = { online: 'Có tín hiệu', offline: 'Mất kết nối', request: 'Gửi yêu cầu',
-        accepted: 'S3 đã nhận lệnh', confirmed: 'Opto xác nhận', mismatch: 'Opto chưa khớp', timeout: 'Hết thời gian chờ' };
+        accepted: 'S3 nhận lệnh', confirmed: 'Opto xác nhận', mismatch: 'Opto chưa khớp', timeout: 'Hết thời gian chờ' };
       const list = (id, values) => document.getElementById(id).replaceChildren(...values.map(value => {
         const item = document.createElement('li');
         item.textContent = value;
         return item;
       }));
       list('diagnostic-boards', boards.map(board => {
-        const status = board.online ? 'Có tín hiệu' : board.age_s == null ? 'Chưa thấy tín hiệu' : 'Mất kết nối';
-        let line = `${boardNames[board.id]} · ${status}`;
-        if (board.age_s == null) return line;
-        line += ` · Bản tin cuối cách ${board.age_s} giây · Rớt ${board.disconnect_count} lần · Nhận ${board.rx_packets} gói`;
-        if (board.online) line += ` · Kết nối liên tục ${board.connected_sec} giây`;
-        return line + (board.loss_pct == null ? ' · Mất gói: chưa đo' :
-          ` · Mất ${board.lost_packets} gói (${board.loss_pct}%) · Khởi động lại ${board.restart_count} lần`);
+        const name = boardNames[board.id];
+        if (board.age_s == null) return `${name} · Chưa có dữ liệu`;
+        const status = board.online ? duration(board.connected_sec) : 'Mất kết nối';
+        const loss = board.loss_pct == null ? 'Chưa đo' : `${board.lost_packets} (${board.loss_pct}%)`;
+        return `${name} · ${status} · Nhận ${board.rx_packets} · Mất gói ${loss}`;
       }));
-      const master = data.diagnostics.master;
+      list('diagnostic-board-details', boards.filter(board => board.age_s != null).map(board =>
+        `${boardNames[board.id]} · Lần cuối ${board.age_s}s trước · Mất kết nối ${board.disconnect_count} lần · Khởi động lại ${board.restart_count} lần`));
+      document.getElementById('diagnostic-status').textContent =
+        `S3 hoạt động ${duration(uptime_s)} · ESP-NOW kênh ${data.espnow_channel}`;
       if (master) {
-        const duration = seconds => `${Math.floor(seconds / 60)}p ${seconds % 60}s`;
-        const link = item => `${item.online ? duration(item.connected_sec) : 'Mất kết nối'} · rớt ${item.disconnect_count} lần`;
+        const link = item => `${item.online ? duration(item.connected_sec) : 'Mất kết nối'} · ${item.disconnect_count} lần mất kết nối`;
         const commands = master.espnow_commands;
+        const completed = commands.acknowledged + commands.timeout + commands.failed;
+        const ack = completed ? `${commands.acknowledged}/${completed} (${commands.ack_pct}%)` : 'Chưa đo';
         document.getElementById('diagnostic-master').textContent =
-          `S3 trung tâm · Wi-Fi ${link(master.links.wifi)} · MQTT ${link(master.links.mqtt)} · ` +
-          `Lệnh ESP-NOW: ${commands.acknowledged} ACK / ${commands.requested} yêu cầu · ` +
-          `${commands.timeout} timeout · ${commands.failed} lỗi khác · tỉ lệ ACK ${commands.ack_pct == null ? 'chưa đo' : commands.ack_pct + '%'}`;
+          `Lệnh · ACK ${ack} · Hết hạn ${commands.timeout} · Lỗi khác ${commands.failed}`;
+        document.getElementById('diagnostic-links').textContent =
+          `Wi-Fi: ${link(master.links.wifi)} · MQTT: ${link(master.links.mqtt)} · Lệnh gửi: ${commands.requested}`;
       }
       list('diagnostic-events', events.length ? events.map(event =>
         `+${event.at_s}s · ${boardNames[event.board]}` +
@@ -722,6 +735,9 @@ static DiagnosticEvent diagnosticEvents[24];
 static size_t diagnosticCount = 0;
 static size_t diagnosticNext = 0;
 struct EspNowDiagnostics {
+  bool hasHeartbeat = false;
+  uint32_t heartbeat = 0;
+  uint32_t heartbeatPeriod = 2000;
   uint32_t lastSeen = 0;
   uint32_t connectedSince = 0;
   uint32_t received = 0;
@@ -874,6 +890,17 @@ void recordEspNowPacket(uint8_t board, const JsonDocument &doc) {
   stats.online = true;
   stats.lastSeen = now;
   ++stats.received;
+  const bool heartbeat5s = doc["h5"].is<uint32_t>();
+  const JsonVariantConst heartbeat = heartbeat5s ? doc["h5"] : doc["heartbeat_seq"];
+  if (hasBootId && heartbeat.is<uint32_t>() &&
+      (!stats.hasHeartbeat || bootId != stats.bootId ||
+       (sequence - stats.sequence > 0 && sequence - stats.sequence < 0x80000000U))) {
+    stats.hasHeartbeat = true;
+    stats.heartbeat = heartbeat.as<uint32_t>();
+    stats.heartbeatPeriod = heartbeat5s ? kOnlineHeartbeatMs : 2000;
+  } else if (hasBootId && bootId != stats.bootId) {
+    stats.hasHeartbeat = false;
+  }
   if (hasSequence) {
     const uint32_t distance = sequence - stats.sequence;
     restarted = stats.hasSequence && (hasBootId && stats.hasBootId
@@ -1078,7 +1105,7 @@ const char *mqttModuleKind(const String &mod) {
   return mod == "NONE" ? "empty" : "invalid";
 }
 
-// Outdoor transmits a heartbeat every 2 seconds.
+// The ESP-NOW expiry also covers the 10-second offline cadence.
 
 bool outdoorIsOnline(int index) {
   return index >= 0 && millis() - nodes[index].lastSeen <= kEspNowOfflineAfterMs;
@@ -1176,6 +1203,11 @@ void fillDiagnosticsSnapshot(JsonDocument &doc) {
     item["age_s"] = stats.received ? (millis() - stats.lastSeen) / 1000 : 0;
     item["connected_sec"] = stats.online ? (millis() - stats.connectedSince) / 1000 : 0;
     item["disconnect_count"] = stats.disconnects;
+    if (stats.hasHeartbeat) {
+      item["heartbeat_boot"] = stats.bootId;
+      item["heartbeat_seq"] = stats.heartbeat;
+      item["heartbeat_period_ms"] = stats.heartbeatPeriod;
+    }
     item["rx_packets"] = stats.received;
     item["lost_packets"] = stats.lost;
     item["restart_count"] = stats.restarts;
@@ -1190,28 +1222,46 @@ void fillDiagnosticsSnapshot(JsonDocument &doc) {
   fillCentralDiagnostics(doc.as<JsonObject>());
 }
 
-void publishMqttSnapshot() {
+void publishLocalMqttSnapshot(bool sync) {
   if (!mqttRuntime.connected()) return;
   static const String statusBootId(esp_random(), HEX);
   static uint32_t statusSequence = 0;
   ++statusSequence;
+  static DhtPublishClock dhtClock[2];
   JsonDocument diagnostics;
   fillDiagnosticsSnapshot(diagnostics);
   for (uint8_t i = 0; i < 2; ++i) {
     const auto &p = localPorts[i];
     const bool isSwitch = p.currentType == MOD_SWITCH_LIGHT || p.currentType == MOD_SWITCH_FAN;
-    const bool hasSample = p.currentType == MOD_DHT11 && p.lastErr.isEmpty();
+    const bool hasSample = p.currentType == MOD_DHT11 && p.hasDhtSample && p.lastErr.isEmpty();
     mqttRuntime.publishPort(i, true, mqttModuleKind(p.currentType == MOD_NONE ? "NONE" :
         p.currentType == MOD_SWITCH_LIGHT ? "LIGHT" : p.currentType == MOD_SWITCH_FAN ? "FAN" : "DHT11"),
         isSwitch, p.isOn, isSwitch && digitalRead(p.pinStatus) == LOW, hasSample,
         p.lastTemp, p.lastHumi, p.lastErr.c_str(), ++mqttTelemetrySeq,
-        i == 0 ? &diagnostics : nullptr, i == 0 ? statusBootId.c_str() : nullptr, statusSequence);
+        i == 0 ? &diagnostics : nullptr, i == 0 ? statusBootId.c_str() : nullptr, statusSequence, gatewayHeartbeat.sequence(),
+        dhtClock[i].due(gatewayHeartbeat.sequence() * kOnlineHeartbeatMs, p.currentType == MOD_DHT11, hasSample, sync));
   }
 
+}
+
+void publishOutdoorMqttSnapshot(bool sync) {
+  static DhtPublishClock dhtClock[2];
   const int nodeIndex = getOrAddNode("NODE_2");
   const bool childOnline = outdoorIsOnline(nodeIndex);
   if (nodeIndex < 0) return;
   const NodeData &outdoor = nodes[nodeIndex];
+  JsonDocument diagnostics;
+  fillDiagnosticsSnapshot(diagnostics);
+  const JsonVariantConst heartbeat = diagnostics["boards"][1];
+  const bool sequenced = heartbeat["heartbeat_period_ms"] == kOnlineHeartbeatMs;
+  const uint32_t boot = heartbeat["heartbeat_boot"] | 0U;
+  static bool lastSequenced = false;
+  static uint32_t lastBoot = 0;
+  sync |= sequenced != lastSequenced || (sequenced && boot != lastBoot);
+  lastSequenced = sequenced;
+  lastBoot = boot;
+  const uint32_t sampleClock = sequenced
+      ? heartbeat["heartbeat_seq"].as<uint32_t>() * kOnlineHeartbeatMs : millis();
   mqttRuntime.setSlotFirmwareInfo(2, outdoor.firmwareVersion.c_str(),
       outdoor.otaDemoMode.c_str(), outdoor.otaDemoTransport.c_str());
   mqttRuntime.setSlotFirmwareInfo(3, outdoor.firmwareVersion.c_str(),
@@ -1219,10 +1269,12 @@ void publishMqttSnapshot() {
   for (uint8_t i = 0; i < 2; ++i) {
     auto &p = nodes[nodeIndex].ports[i];
     const bool isSwitch = p.mod == "LIGHT" || p.mod == "FAN";
-    const bool hasSample = p.mod == "DHT11" && p.err.isEmpty();
+    const bool hasSample = p.mod == "DHT11" && p.hasDhtSample && p.err.isEmpty();
     const uint8_t slot = 2 + i;
     mqttRuntime.publishPort(slot, childOnline, mqttModuleKind(p.mod), isSwitch,
-        p.cmd == 1, p.opto, hasSample, p.temp, p.humi, p.err.c_str(), ++mqttTelemetrySeq);
+        p.cmd == 1, p.opto, hasSample, p.temp, p.humi, p.err.c_str(), ++mqttTelemetrySeq,
+        i == 0 ? &diagnostics : nullptr, nullptr, 0, 0,
+        dhtClock[i].due(sampleClock, childOnline && p.mod == "DHT11", hasSample, sync));
 
   }
 }
@@ -1437,7 +1489,7 @@ bool startLocalAp() {
 
 // ================= 11. QUÉT WI-FI & CHUYỂN ĐỔI CHẾ ĐỘ AP TỰ ĐỘNG =================
 void setupWiFiAndMode() {
-  WiFi.mode(WIFI_AP_STA);
+  WiFi.mode(WIFI_STA);
   WiFi.disconnect();
   delay(100);
 
@@ -1490,23 +1542,21 @@ void setupWiFiAndMode() {
 }
 
 void maintainWifiAndMode() {
-  static bool previousCloudReady = false;
+  static bool previousGatewayReady = false;
   if (const char *host = wifiProfiles.tick()) {
     mqttRuntime.setHost(host);
   }
   if (WiFi.status() == WL_CONNECTED) espNowChannel = WiFi.channel();
   mqttRuntime.loop();
 
-  const bool cloudReady = mqttRuntime.gatewayReady();
-  if (cloudReady != previousCloudReady) {
-    previousCloudReady = cloudReady;
-    Serial.printf("MODE %s\n", cloudReady ? "INTERNET" : "BACKUP");
+  const bool gatewayReady = mqttRuntime.gatewayReady();
+  if (gatewayReady != previousGatewayReady) {
+    previousGatewayReady = gatewayReady;
+    Serial.printf("MODE %s\n", gatewayReady ? "ONLINE" : "BACKUP");
   }
-  if (!cloudReady && !localApActive) {
+  if (!gatewayReady && !localApActive) {
     startLocalAp();
-  } else if (cloudReady && localApActive) {
-    WiFi.softAPdisconnect(true);
-    WiFi.mode(WIFI_STA);
+  } else if (gatewayReady && localApActive && WiFi.mode(WIFI_STA)) {
     localApActive = false;
   }
 }
@@ -1616,16 +1666,21 @@ void loop() {
   handleSerialCommand();
   retryPendingCommands();
 
-  static uint32_t lastMqttSample = 0;
+  const bool heartbeatDue = gatewayHeartbeat.update(millis());
+  static bool wasMqttConnected = false;
+  static ModuleType lastModule[2] = {};
   static bool lastOpto[2] = {};
   static bool candidateOpto[2] = {};
   static unsigned long candidateSince[2] = {};
   const unsigned long now = millis();
   bool optoChanged = false;
+  bool moduleChanged = false;
   for (uint8_t i = 0; i < 2; ++i) {
     const auto &port = localPorts[i];
     const bool isSwitch = port.currentType == MOD_SWITCH_LIGHT || port.currentType == MOD_SWITCH_FAN;
     const bool opto = isSwitch && digitalRead(port.pinStatus) == LOW;
+    moduleChanged |= lastModule[i] != port.currentType;
+    lastModule[i] = port.currentType;
     finishLocalMqttCommand(i, opto, now);
     if (opto != candidateOpto[i]) {
       candidateOpto[i] = opto;
@@ -1647,11 +1702,15 @@ void loop() {
     }
   }
   const bool outdoorConnectionChanged = outdoorOnline != lastPublishedOutdoorOnline;
-  if (mqttRuntime.connected() &&
-      (optoChanged || outdoorUpdated || outdoorConnectionChanged || now - lastMqttSample >= 2000)) {
-    lastPublishedOutdoorOnline = outdoorOnline;
-    lastMqttSample = now;
-    publishMqttSnapshot();
+  const bool mqttConnected = mqttRuntime.connected();
+  const bool mqttSync = mqttConnected && !wasMqttConnected;
+  wasMqttConnected = mqttConnected;
+  if (mqttConnected) {
+    if (mqttSync || heartbeatDue || optoChanged || moduleChanged) publishLocalMqttSnapshot(mqttSync);
+    if (mqttSync || outdoorUpdated || outdoorConnectionChanged) {
+      lastPublishedOutdoorOnline = outdoorOnline;
+      publishOutdoorMqttSnapshot(mqttSync || outdoorConnectionChanged);
+    }
   }
 
   // Cập nhật OLED mỗi 1 giây

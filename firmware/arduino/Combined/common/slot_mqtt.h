@@ -1,5 +1,25 @@
 #pragma once
 
+#include "heartbeat_clock.h"
+
+class DhtPublishClock {
+ public:
+  bool due(uint32_t now, bool isDht, bool hasSample, bool sync) {
+    if (sync || !isDht) started_ = valid_ = false;
+    if (!isDht) return true;
+    if (started_ && now - last_ < 10000 && (!hasSample || valid_)) return false;
+    started_ = true;
+    valid_ = hasSample;
+    last_ = now;
+    return true;
+  }
+
+ private:
+  uint32_t last_ = 0;
+  bool started_ = false;
+  bool valid_ = false;
+};
+
 #include <Arduino.h>
 #include <PubSubClient.h>
 #include <WiFi.h>
@@ -94,6 +114,7 @@ class Runtime {
       mqtt_.loop();
       return;
     }
+    gatewayReady_ = false;
     const uint32_t now = millis();
     if (now - reconnectAt_ < 5000) return;
     reconnectAt_ = now;
@@ -139,7 +160,8 @@ class Runtime {
                    bool switchState, int opto, bool hasSample, float temperature,
                    float humidity, const char *error, uint32_t sequence,
                    const JsonDocument *diagnostics = nullptr,
-                   const char *statusBootId = nullptr, uint32_t statusSequence = 0) {
+                   const char *statusBootId = nullptr, uint32_t statusSequence = 0, uint32_t heartbeatSequence = 0,
+                   bool publishTelemetry = true) {
     if (i >= slotCount_ || !mqtt_.connected()) return;
     const char *normalizedKind = (strcmp(kind, "light_switch") == 0 ||
                                   strcmp(kind, "fan_switch") == 0) ? "switch" : kind;
@@ -158,6 +180,8 @@ class Runtime {
     if (statusBootId) {
       status["boot_id"] = statusBootId;
       status["status_seq"] = statusSequence;
+      status["heartbeat_seq"] = heartbeatSequence;
+      status["heartbeat_period_ms"] = kOnlineHeartbeatMs;
     }
     publishJson(i, "status", status, true);
 
@@ -169,6 +193,7 @@ class Runtime {
       publishJson(i, "state", state, true);
     }
 
+    if (!publishTelemetry) return;
     JsonDocument telemetry;
     telemetry["schema_version"] = 2;
     telemetry["board_id"] = slots_[i].boardId;
@@ -222,8 +247,8 @@ class Runtime {
     if (strcmp(topic, "home/gateway/status") == 0) {
       JsonDocument doc;
       if (deserializeJson(doc, payload, length)) return;
-      if (doc["cloud_ready"].is<bool>()) {
-        gatewayReady_ = doc["cloud_ready"].as<bool>();
+      if (doc["local_ready"].is<bool>()) {
+        gatewayReady_ = doc["local_ready"].as<bool>();
         gatewaySeenAt_ = millis();
       }
       return;

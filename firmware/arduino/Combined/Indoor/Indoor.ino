@@ -8,6 +8,9 @@
 #include "../common/slot_mqtt.h"
 #include "../common/wifi_profiles.h"
 #include "../common/switch_target.h"
+#include "../common/heartbeat_clock.h"
+
+HeartbeatClock gatewayHeartbeat;
 
 // ================= CẤU HÌNH BOARD CON =================
 // Đổi thành "NODE_2" khi nạp cho board con thứ 2!
@@ -242,11 +245,12 @@ void checkPendingFeedback(uint8_t index, bool opto, uint32_t now) {
   pending = {};
 }
 
-void publishMqttSnapshot() {
+void publishMqttSnapshot(bool sync) {
   if (!mqttRuntime.connected()) return;
   static const String bootId(esp_random(), HEX);
   static uint32_t statusSequence = 0;
   ++statusSequence;
+  static DhtPublishClock dhtClock[2];
   for (uint8_t i = 0; i < 2; ++i) {
     PortConfig &port = ports[i];
     const bool isSwitch = port.currentType == MOD_SWITCH_LIGHT || port.currentType == MOD_SWITCH_FAN;
@@ -269,7 +273,8 @@ void publishMqttSnapshot() {
     }
     mqttRuntime.publishPort(i, true, moduleKind(port.currentType), isSwitch, port.isOn,
         isSwitch && digitalRead(port.pinStatus) == LOW, hasSample, temperature, humidity,
-        error, ++telemetrySequence, nullptr, i == 0 ? bootId.c_str() : nullptr, statusSequence);
+        error, ++telemetrySequence, nullptr, i == 0 ? bootId.c_str() : nullptr, statusSequence, gatewayHeartbeat.sequence(),
+        dhtClock[i].due(gatewayHeartbeat.sequence() * kOnlineHeartbeatMs, port.currentType == MOD_DHT11, hasSample, sync));
   }
 }
 
@@ -390,7 +395,9 @@ void loop() {
   }
 
   mqttRuntime.loop();
-  static unsigned long lastMqttSample = 0;
+  const bool heartbeatDue = gatewayHeartbeat.update(millis());
+  static bool wasMqttConnected = false;
+  static ModuleType lastModule[2] = {};
   static bool lastOpto[2] = {};
   static bool candidateOpto[2] = {};
   static unsigned long candidateSince[2] = {};
@@ -398,10 +405,13 @@ void loop() {
   const bool mqttConnected = mqttRuntime.connected();
   const unsigned long now = millis();
   bool optoChanged = false;
+  bool moduleChanged = false;
   for (uint8_t i = 0; i < 2; ++i) {
     const auto &port = ports[i];
     const bool isSwitch = port.currentType == MOD_SWITCH_LIGHT || port.currentType == MOD_SWITCH_FAN;
     const bool opto = isSwitch && digitalRead(port.pinStatus) == LOW;
+    moduleChanged |= lastModule[i] != port.currentType;
+    lastModule[i] = port.currentType;
     if (mqttConnected) checkPendingFeedback(i, opto, now);
     if (opto != candidateOpto[i]) {
       candidateOpto[i] = opto;
@@ -414,13 +424,12 @@ void loop() {
   }
 
   const bool commandReply = espNowReplyPending.exchange(false);
+  const bool mqttSync = mqttConnected && !wasMqttConnected;
+  wasMqttConnected = mqttConnected;
   if (mqttConnected) {
     fallbackActive = false;
     if (commandReply) sendStatusToMaster();
-    if (optoChanged || now - lastMqttSample >= 2000) {
-      lastMqttSample = now;
-      publishMqttSnapshot();
-    }
+    if (mqttSync || heartbeatDue || optoChanged || moduleChanged) publishMqttSnapshot(mqttSync);
     return;
   }
 

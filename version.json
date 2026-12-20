@@ -1,37 +1,37 @@
 {
   "schema_version": 1,
-  "version": "v1.1.0",
+  "version": "v1.1.1",
   "simulation": true,
-  "description": "Compiled ESP32 application images. Node-RED only simulates the update and never transfers or flashes an image.",
+  "description": "ESP32 application images built from main with v1.1.1 release labels and example AP settings. Node-RED simulates updates without transferring or flashing images.",
   "targets": [
     {
       "board": "INDOOR_S3",
       "device": "S3_indoor",
-      "filename": "indoor-s3-v1.1.0.bin",
-      "file": "S3_indoor/indoor-s3-v1.1.0.bin",
-      "size": 1092960,
-      "sha256": "414dfdab5c1cd6b371fee8a357e9543e0d444486cfba3484c06870390e0de195",
+      "filename": "indoor-s3-v1.1.1.bin",
+      "file": "S3_indoor/indoor-s3-v1.1.1.bin",
+      "size": 1111904,
+      "sha256": "662bd211b72cdb3c2067bacc0a5156c0b255618c0c3349a13eb2cc3c5a40b23b",
       "simulation": true
     },
     {
       "board": "INDOOR_ESP32",
       "device": "base_indoor",
-      "filename": "indoor-esp32-v1.1.0.bin",
-      "file": "Base_indoor/indoor-esp32-v1.1.0.bin",
-      "size": 994864,
-      "sha256": "9d568b0ee7611096b350080c80e4818801e780724af6fa73a0a18095048104da",
+      "filename": "indoor-esp32-v1.1.1.bin",
+      "file": "Base_indoor/indoor-esp32-v1.1.1.bin",
+      "size": 1000528,
+      "sha256": "6cb05ad0b244a1ac014504256f4658131509ea26292f155fdf134cce4a0d61d2",
       "simulation": true
     },
     {
       "board": "OUTDOOR_ESP32",
       "device": "base_outdoor",
-      "filename": "outdoor-esp32-v1.1.0.bin",
-      "file": "Base_outdoor/outdoor-esp32-v1.1.0.bin",
-      "size": 933280,
-      "sha256": "d1514171a26456d0bd9d4de29321712eee119531e029a019803d621c0fe47fc8",
+      "filename": "outdoor-esp32-v1.1.1.bin",
+      "file": "Base_outdoor/outdoor-esp32-v1.1.1.bin",
+      "size": 937360,
+      "sha256": "59eb99e185837ab25ff92db4b79f801b13755c7c578e536aac721e7be3cc0ea9",
       "simulation": true
     }
   ],
   "artifact_type": "esp32-app-image",
-  "source_commit": "9abe0e771470e1b0edb7a142dc64e54fd3d3c42c"
+  "source_commit": "7cb9621c22c21751b7408abe09a87a7d81577753"
 }

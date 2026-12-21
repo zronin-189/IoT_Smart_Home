@@ -226,7 +226,31 @@
     "layout": "grid",
     "theme": "telemetry-theme",
     "order": 13,
-    "visible": true
+    "visible": true,
+    "breakpoints": [
+      {
+        "name": "Default",
+        "px": 0,
+        "cols": 3
+      },
+      {
+        "name": "Tablet",
+        "px": 576,
+        "cols": 6
+      },
+      {
+        "name": "Small Desktop",
+        "px": 768,
+        "cols": 9
+      },
+      {
+        "name": "Desktop",
+        "px": 1024,
+        "cols": 12
+      }
+    ],
+    "disabled": false,
+    "tabs": []
   },
   {
     "id": "indoor-esp32-group",
@@ -332,8 +356,8 @@
     "links": [
       "local-telemetry-out"
     ],
-    "x": 125,
-    "y": 100,
+    "x": 475,
+    "y": 240,
     "wires": [
       [
         "thingsboard-publish"
@@ -349,8 +373,8 @@
     "outputs": 9,
     "initialize": "global.get('deviceRegistry').set('SW02', 'smart_switch');\nlet adapter;\nconst controls = new Map();\ncontext.set('moduleKind_SW01', 'unknown');\ncontext.set('moduleKind_SW02', 'unknown');\nconst commandEvents = [];\nconst evidence = global.get('evidence');\nconst observeEvidence = entry => {\n    try { evidence?.observe(entry); }\n    catch (error) { node.warn('Evidence write failed: ' + (error.code || error.name)); }\n};\ncontext.set('observeEvidence', observeEvidence);\nconst activeCommand = new Map();\nconst recordCommandEvent = entry => {\n    if (![entry?.device_id, entry?.source, entry?.request_id, entry?.event, entry?.result].every(value => typeof value === 'string' && value.length)) return;\n    observeEvidence(entry);\n    commandEvents.unshift({ timestamp: new Date().toISOString(), ...entry });\n    if (commandEvents.length > 50) commandEvents.length = 50;\n    const payload = commandEvents.slice(0, 10).map(item => `${item.timestamp} · ${item.device_id} · ${item.source} · ${item.request_id} · ${item.event}: ${item.result}`).join('\\n');\n    node.send([null, null, null, null, null, null, null, { payload }]);\n};\nnode.send([null, null, null, null, null, null, null, { payload: 'Chưa có lệnh trong phiên này.' }]);\nconst moduleIds = new Set([\"INDOOR_ESP32_J3\", \"INDOOR_ESP32_J4\", \"INDOOR_S3_J3\", \"INDOOR_S3_J4\", \"OUTDOOR_ESP32_J3\", \"OUTDOOR_ESP32_J4\"]);\nconst deviceIds = new Set([...global.get('deviceRegistry').keys(), ...moduleIds]);\nfor (const deviceId of deviceIds) {\n    const control = global.get('createSwitchControl')({\n        deviceId,\n        publish: msg => {\n            try {\n                const command = JSON.parse(msg.payload);\n                const invocation = activeCommand.get(deviceId);\n                if (invocation) {\n                    invocation.requestId = command.request_id;\n                    invocation.sent = Date.now();\n                }\n                recordCommandEvent({ device_id: deviceId, source: command.source, request_id: command.request_id, event: 'request', result: 'requested' });\n                observeEvidence({ device_id: deviceId, source: command.source, request_id: command.request_id, event: 'dispatch', result: 'queued', state: command.value });\n            } catch {}\n            node.send([msg, null]);\n        },\n        display: data => {\n            \n            const labels = { pending: 'Đang chờ ESP', confirmed: 'Đã xác nhận', timeout: 'Hết thời gian chờ', offline: 'ESP mất kết nối', rejected: 'ESP từ chối' };\n            const state = data.switch_state === undefined ? 'Chưa rõ' : data.switch_state ? 'Bật' : 'Tắt';\n            node.send([null, { topic: deviceId, payload: state + ' · ' + labels[data.status], control: data, moduleKind: context.get('moduleKind_' + deviceId) }]);\n        },\n        report: value => adapter?.report(value, deviceId),\n        log: text => node.log(text)\n    });\n    const command = control.command.bind(control);\n    control.command = (value, source, reply = () => {}) => {\n        const invocation = { requestId: undefined };\n        activeCommand.set(deviceId, invocation);\n        const onReply = result => {\n            let requestId = invocation.requestId;\n            if (!requestId) {\n                requestId = `local-${Date.now()}-${Math.random().toString(16).slice(2, 10)}`;\n                recordCommandEvent({ device_id: deviceId, source: source || 'unknown', request_id: requestId, event: 'request', result: 'requested' });\n            }\n            recordCommandEvent({ device_id: deviceId, source: source || 'unknown', request_id: requestId, event: 'result', elapsed_ms: invocation.sent === undefined ? undefined : Date.now() - invocation.sent, state: result?.switch_state, result: result?.success === true ? 'success' : result?.error || 'failed' });\n            reply({ ...result, request_id: requestId });\n        };\n        try {\n            return command(value, source, onReply);\n        } finally {\n            if (activeCommand.get(deviceId) === invocation) activeCommand.delete(deviceId);\n        }\n    };\n    controls.set(deviceId, control);\n}\ncontext.set('cloudState', 'starting');\ntry {\n    adapter = global.get('startThingsBoard')(status => {\n        context.set('cloudState', status);\n        observeEvidence({ event: 'transport', layer: 'thingsboard', result: status === 'online' ? 'online' : 'unavailable' });\n        if (status === 'online') {\n        }\n        node.status({fill: status === 'online' ? 'green' : 'yellow', shape: 'dot', text: status});\n        if (status === 'online') node.log('ThingsBoard MQTT connected');\n        context.get('refreshDevices')?.();\n    }, (id, ...args) => controls.get(id).command(...args));\n} catch (error) {\n    context.set('cloudState', 'adapter unavailable');\n    node.warn('ThingsBoard adapter unavailable: ' + (error.code || error.name));\n}\n\ncontext.set('controls', controls);\nflow.set('switchControls', controls);\ncontext.set('adapter', adapter);\nconst devices = new Map([...controls.keys()].map(id => [id, { status: 'unknown' }]));\ncontext.set('devices', devices);\ncontext.set('brokerUp', false);\nconst refresh = () => {\n    const now = Date.now();\n    for (const [id, device] of devices) {\n        if (device.status === 'online' && now - device.lastSeen >= 45000) {\n            device.status = 'stale';\n            controls.get(id).disconnected();\n            adapter?.presence(id, false);\n        }\n        const seen = device.lastSeen ? new Date(device.lastSeen).toLocaleString('vi-VN') : '—';\n        node.send([null, null, {\n            topic: id,\n            payload: `${device.status} · Nhận lần cuối ${seen} · FW ${device.version ?? '—'} · Uptime ${device.uptime ?? '—'} s · RSSI ${device.rssi ?? '—'} dBm`\n        }]);\n    }\n    const onlineCount = [...devices.values()].filter(device => device.status === 'online').length;\n    const cloudState = context.get('cloudState');\n\n    const cloudLabel = cloudState === 'online' ? 'Đã kết nối' : cloudState === 'offline' ? 'Mất kết nối' : cloudState === 'token missing' ? 'Chưa cấu hình' : cloudState === 'starting' ? 'Đang khởi động' : 'Cần kiểm tra';\n    const brokerLabel = context.get('brokerUp') ? 'Đã kết nối' : 'Chưa kết nối';\n    node.send([null, null, { topic: 'broker', payload: brokerLabel },\n        { payload: `${onlineCount}/${devices.size} thiết bị online` },\n        { payload: `MQTT LAN: ${brokerLabel} · ThingsBoard: ${cloudLabel}` },\n        { payload: brokerLabel },\n        { payload: cloudLabel }]);\n};\ncontext.set('refreshDevices', refresh);\ncontext.set('deviceTimer', setInterval(() => {\n    node.send([{ topic: 'home/gateway/status', payload: JSON.stringify({ local_ready: true, cloud_ready: adapter?.isReady?.() === true }) }]);\n    if (adapter?.isReady?.() && evidence) {\n        try {\n            const summary = evidence.cloud(evidence.latest());\n            if (summary) adapter.reportEvidence?.(summary);\n        } catch (error) { node.warn('Evidence report unavailable: ' + (error.code || error.name)); }\n    }\n    refresh();\n}, 5000));\nrefresh();",
     "finalize": "flow.set('switchControls', null);\nclearInterval(context.get('deviceTimer'));\nfor (const control of context.get('controls')?.values() ?? []) control.close();\ncontext.get('adapter')?.close();",
-    "x": 445,
-    "y": 100,
+    "x": 820,
+    "y": 240,
     "wires": [
       [
         "command-out"
@@ -383,8 +407,8 @@
     "datatype": "utf8",
     "broker": "lan-broker",
     "inputs": 0,
-    "x": 135,
-    "y": 160,
+    "x": 170,
+    "y": 60,
     "wires": [
       [
         "thingsboard-publish",
@@ -402,8 +426,8 @@
     "datatype": "utf8",
     "broker": "lan-broker",
     "inputs": 0,
-    "x": 135,
-    "y": 220,
+    "x": 140,
+    "y": 300,
     "wires": [
       [
         "thingsboard-publish"
@@ -420,8 +444,8 @@
     "datatype": "utf8",
     "broker": "lan-broker",
     "inputs": 0,
-    "x": 135,
-    "y": 280,
+    "x": 170,
+    "y": 380,
     "wires": [
       [
         "thingsboard-publish"
@@ -436,8 +460,8 @@
     "scope": [
       "control-status-in"
     ],
-    "x": 135,
-    "y": 340,
+    "x": 150,
+    "y": 460,
     "wires": [
       [
         "thingsboard-publish"
@@ -453,8 +477,8 @@
     "qos": "1",
     "retain": "false",
     "broker": "lan-broker",
-    "x": 730,
-    "y": 80,
+    "x": 1200,
+    "y": 120,
     "wires": []
   },
   {
@@ -466,8 +490,8 @@
     "links": [
       "control-display-in"
     ],
-    "x": 635,
-    "y": 150,
+    "x": 1115,
+    "y": 40,
     "wires": []
   },
   {
@@ -478,8 +502,8 @@
     "links": [
       "control-intent-out"
     ],
-    "x": 105,
-    "y": 400,
+    "x": 475,
+    "y": 440,
     "wires": [
       [
         "thingsboard-publish"
@@ -496,8 +520,8 @@
     "datatype": "utf8",
     "broker": "lan-broker",
     "inputs": 0,
-    "x": 135,
-    "y": 460,
+    "x": 140,
+    "y": 540,
     "wires": [
       [
         "thingsboard-publish"
@@ -513,8 +537,8 @@
     "links": [
       "device-display-in"
     ],
-    "x": 635,
-    "y": 180,
+    "x": 1115,
+    "y": 200,
     "wires": []
   },
   {
@@ -525,8 +549,8 @@
     "links": [
       "scene-run-out"
     ],
-    "x": 125,
-    "y": 620,
+    "x": 235,
+    "y": 660,
     "wires": [
       [
         "scene-controller"
@@ -545,8 +569,8 @@
     "initialize": "",
     "finalize": "",
     "libs": [],
-    "x": 380,
-    "y": 640,
+    "x": 410,
+    "y": 660,
     "wires": [
       [],
       [
@@ -563,8 +587,8 @@
     "links": [
       "scene-result-in"
     ],
-    "x": 650,
-    "y": 680,
+    "x": 615,
+    "y": 660,
     "wires": []
   },
   {
@@ -576,8 +600,8 @@
     "links": [
       "command-event-in"
     ],
-    "x": 650,
-    "y": 720,
+    "x": 1115,
+    "y": 280,
     "wires": []
   },
   {
@@ -587,8 +611,8 @@
     "name": "Xác định kết nối bo mạch từ MQTT",
     "func": "const match = /^home\\/([A-Za-z0-9_-]{1,32})\\/status$/.exec(msg.topic);\nif (!match) return null;\nlet status;\ntry { status = JSON.parse(msg.payload); } catch { return null; }\nif (typeof status?.online !== 'boolean') return null;\nconst slot = /^(INDOOR_S3|INDOOR_ESP32|OUTDOOR_ESP32)_(J3|J4)$/.exec(match[1]);\nif (slot) {\n    const [, boardId, portId] = slot;\n    const expectedKinds = ['empty', 'switch', 'dht11', 'light', 'invalid'];\n    if (status.board_id !== boardId || status.port !== portId || !expectedKinds.includes(status.module_kind)) return null;\n    const board = ({ INDOOR_ESP32: 'esp32', INDOOR_S3: 's3', OUTDOOR_ESP32: 'outdoor' })[boardId];\n    if (msg.retain && status.online) return null;\n    return { topic: 'dashboard/board-presence', board, observedAt: Date.now(),\n        boardOnline: status.online, port: portId.toLowerCase(), detectedKind: status.module_kind };\n}\nif (!['SW01', 'SW02', 'INDOOR_ESP32', 'INDOOR_S3'].includes(match[1])) return null;\nconst board = ({ SW01: 'outdoor', SW02: 'outdoor', INDOOR_ESP32: 'esp32', INDOOR_S3: 's3' })[match[1]];\nconst port = match[1] === 'SW01' ? 'j3' : match[1] === 'SW02' ? 'j4' : null;\nconst hasModule = board === 'outdoor' && ['empty', 'switch', 'dht11', 'light', 'invalid'].includes(status.module_kind);\nif (msg.retain && (status.online || hasModule)) return null;\nreturn { topic: 'dashboard/board-presence', board, observedAt: Date.now(), boardOnline: hasModule || status.online,\n    port, detectedKind: hasModule ? status.module_kind : undefined };",
     "outputs": 1,
-    "x": 410,
-    "y": 180,
+    "x": 500,
+    "y": 60,
     "wires": [
       [
         "control-display-out",
@@ -607,7 +631,7 @@
     "broker": "lan-broker",
     "inputs": 0,
     "x": 150,
-    "y": 100,
+    "y": 140,
     "wires": [
       [
         "validate-telemetry"
@@ -622,8 +646,8 @@
     "name": "Kiểm tra và gắn thời gian cho dữ liệu đo",
     "func": "const topic = /^home\\/([A-Za-z0-9_-]{1,32})\\/telemetry$/.exec(msg.topic);\nlet data;\nif (!topic || typeof msg.payload !== 'string' || msg.payload.length > 1024 || msg.retain) return null;\ntry { data = JSON.parse(msg.payload); } catch { return null; }\nconst slot = /^(INDOOR_S3|INDOOR_ESP32|OUTDOOR_ESP32)_(J3|J4)$/.exec(topic[1]);\nif (slot) {\n    const [, boardId, port] = slot;\n    const kinds = ['empty', 'switch', 'dht11', 'light', 'invalid'];\n    if (!data || data.schema_version !== 2 || data.board_id !== boardId || data.module_id !== topic[1] ||\n        data.port !== port || !kinds.includes(data.module_kind) || data.simulated !== false ||\n        !Number.isInteger(data.seq) || data.seq < 0 || data.seq > 0xffffffff ||\n        !Number.isSafeInteger(data.uptime_s) || data.uptime_s < 0 || !Number.isInteger(data.rssi)) return null;\n    if (data.module_kind === 'dht11' && (!Number.isFinite(data.temperature) || !Number.isFinite(data.humidity))) return null;\n    const payload = { schema_version: 2, seq: data.seq, board_id: boardId, module_id: topic[1],\n        port, module_kind: data.module_kind, simulated: false, uptime_s: data.uptime_s, rssi: data.rssi };\n    if (typeof data.module_type === 'string') payload.module_type = data.module_type;\n    if (data.module_kind === 'dht11') {\n        payload.sensor_kind = 'dht11';\n        payload.sensor_port = port;\n        payload.temperature = data.temperature;\n        payload.humidity = data.humidity;\n    }\n    for (const key of ['switch_state', 'commanded_state', 'opto']) {\n        if (typeof data[key] === 'boolean') payload[key] = data[key];\n    }\n    if (Number.isFinite(data.power)) payload.power = data.power;\n    msg.deviceId = topic[1];\n    msg.boardId = boardId;\n    msg.moduleId = topic[1];\n    msg.timestamp = Date.now();\n    msg.payload = payload;\n    msg.topic = `home/${topic[1]}/telemetry`;\n    return msg;\n}\nif (!data || data.schema_version !== 1 || typeof data.simulated !== 'boolean' ||\n    !Number.isInteger(data.seq) || data.seq < 0 || data.seq > 0xffffffff ||\n    !Number.isSafeInteger(data.uptime_s) || data.uptime_s < 0 ||\n    !Number.isInteger(data.rssi) || !['temperature', 'humidity', 'power'].every(key => Number.isFinite(data[key]))) return null;\nconst isIndoorSensor = ['INDOOR_ESP32', 'INDOOR_S3'].includes(topic[1]) &&\n    data.simulated === false && data.sensor_kind === 'dht11' && ['J3','J4'].includes(data.sensor_port);\nif (!isIndoorSensor && !global.get(\"deviceRegistry\").has(topic[1])) return null;\nconst {schema_version, seq, temperature, humidity, power, rssi, uptime_s, simulated} = data;\nmsg.deviceId = topic[1];\nmsg.timestamp = Date.now();\nmsg.payload = {schema_version, seq, temperature, humidity, power, rssi, uptime_s, simulated};\nif (Object.hasOwn(data, \"mqtt_uptime_s\")) {\n    if (!Number.isSafeInteger(data.mqtt_uptime_s) || data.mqtt_uptime_s < 0 || data.mqtt_uptime_s > uptime_s) return null;\n    msg.payload.mqtt_uptime_s = data.mqtt_uptime_s;\n}\nif (data.sensor_kind === 'dht11' && (data.sensor_port === 'J3' || data.sensor_port === 'J4')) {\n    msg.payload.sensor_kind = data.sensor_kind;\n    msg.payload.sensor_port = data.sensor_port;\n}\nreturn msg;",
     "outputs": 1,
-    "x": 380,
-    "y": 100,
+    "x": 460,
+    "y": 140,
     "wires": [
       [
         "telemetry-debug",
@@ -642,10 +666,12 @@
     "console": true,
     "complete": "payload",
     "targetType": "msg",
-    "x": 650,
-    "y": 80,
+    "x": 790,
+    "y": 140,
     "wires": [],
-    "g": "editor-group-telemetry"
+    "g": "editor-group-telemetry",
+    "statusType": "auto",
+    "statusVal": ""
   },
   {
     "id": "local-telemetry-out",
@@ -655,11 +681,10 @@
     "mode": "link",
     "links": [
       "local-telemetry-in",
-      "thingsboard-telemetry-in",
-      "ota-telemetry-in"
+      "thingsboard-telemetry-in"
     ],
-    "x": 605,
-    "y": 140,
+    "x": 695,
+    "y": 200,
     "wires": [],
     "g": "editor-group-telemetry"
   },
@@ -689,7 +714,7 @@
       "control-display-out"
     ],
     "x": 205,
-    "y": 1140,
+    "y": 1040,
     "wires": [
       [
         "control-display-route"
@@ -708,8 +733,8 @@
     "label": "Trạng thái SW01",
     "format": "{{msg.payload}}",
     "layout": "col-center",
-    "x": 980,
-    "y": 1220,
+    "x": 920,
+    "y": 1100,
     "wires": []
   },
   {
@@ -721,8 +746,8 @@
     "links": [
       "control-intent-in"
     ],
-    "x": 1285,
-    "y": 660,
+    "x": 1465,
+    "y": 580,
     "wires": []
   },
   {
@@ -744,7 +769,7 @@
     "enableClick": true,
     "enablePointerdown": false,
     "enablePointerup": false,
-    "x": 1060,
+    "x": 1160,
     "y": 680,
     "wires": [
       [
@@ -771,7 +796,7 @@
     "enableClick": true,
     "enablePointerdown": false,
     "enablePointerup": false,
-    "x": 1060,
+    "x": 1160,
     "y": 720,
     "wires": [
       [
@@ -787,8 +812,8 @@
     "links": [
       "device-display-out"
     ],
-    "x": 1045,
-    "y": 1380,
+    "x": 215,
+    "y": 1300,
     "wires": [
       [
         "device-display-filter"
@@ -802,8 +827,8 @@
     "name": "Chọn dòng trạng thái kết nối",
     "func": "return ['SW01', 'SW02', 'broker', 'SW03'].map(id => msg.topic === id ? msg : null);",
     "outputs": 4,
-    "x": 1220,
-    "y": 1380,
+    "x": 400,
+    "y": 1300,
     "wires": [
       [
         "device-display-SW01"
@@ -831,8 +856,8 @@
     "label": "SW01",
     "format": "{{msg.payload}}",
     "layout": "col-center",
-    "x": 1470,
-    "y": 1200,
+    "x": 740,
+    "y": 1220,
     "wires": []
   },
   {
@@ -847,8 +872,8 @@
     "label": "Ngoài trời / J3 · SW01",
     "format": "{{msg.payload}}",
     "layout": "col-center",
-    "x": 1520,
-    "y": 1240,
+    "x": 790,
+    "y": 1260,
     "wires": []
   },
   {
@@ -863,8 +888,8 @@
     "label": "Bộ trung tâm → MQTT nội bộ",
     "format": "{{msg.payload}}",
     "layout": "col-center",
-    "x": 1470,
-    "y": 1280,
+    "x": 790,
+    "y": 1300,
     "wires": []
   },
   {
@@ -879,8 +904,8 @@
     "label": "Thiết bị đang kết nối",
     "format": "{{msg.payload}}",
     "layout": "col-center",
-    "x": 310,
-    "y": 1680,
+    "x": 140,
+    "y": 1700,
     "wires": []
   },
   {
@@ -895,8 +920,8 @@
     "label": "Trạng thái kết nối",
     "format": "{{msg.payload}}",
     "layout": "col-center",
-    "x": 310,
-    "y": 1800,
+    "x": 160,
+    "y": 1820,
     "wires": []
   },
   {
@@ -911,8 +936,8 @@
     "label": "MQTT LAN",
     "format": "{{msg.payload}}",
     "layout": "col-center",
-    "x": 310,
-    "y": 1840,
+    "x": 150,
+    "y": 1860,
     "wires": []
   },
   {
@@ -927,8 +952,8 @@
     "label": "ThingsBoard Cloud",
     "format": "{{msg.payload}}",
     "layout": "col-center",
-    "x": 310,
-    "y": 1880,
+    "x": 150,
+    "y": 1900,
     "wires": []
   },
   {
@@ -965,8 +990,8 @@
     "topicType": "str",
     "splitLayout": false,
     "className": "",
-    "x": 580,
-    "y": 1580,
+    "x": 850,
+    "y": 1560,
     "wires": [
       [
         "schedule-controller"
@@ -985,7 +1010,7 @@
     "label": "Trạng thái lịch",
     "format": "{{msg.payload}}",
     "layout": "col-center",
-    "x": 960,
+    "x": 1210,
     "y": 1460,
     "wires": []
   },
@@ -1001,7 +1026,7 @@
     "initialize": "",
     "finalize": "",
     "libs": [],
-    "x": 600,
+    "x": 850,
     "y": 1460,
     "wires": [
       [
@@ -1033,7 +1058,7 @@
     "topic": "schedule/tick",
     "payload": "",
     "payloadType": "date",
-    "x": 340,
+    "x": 590,
     "y": 1460,
     "wires": [
       [
@@ -1060,8 +1085,8 @@
     "enableClick": true,
     "enablePointerdown": false,
     "enablePointerup": false,
-    "x": 570,
-    "y": 1620,
+    "x": 560,
+    "y": 1660,
     "wires": [
       [
         "scene-run-out"
@@ -1081,8 +1106,8 @@
     "label": "Kết quả cảnh",
     "format": "{{msg.payload}}",
     "layout": "col-center",
-    "x": 670,
-    "y": 1680,
+    "x": 660,
+    "y": 1720,
     "wires": [],
     "g": "editor-group-scenes"
   },
@@ -1095,8 +1120,8 @@
     "links": [
       "scene-run-in"
     ],
-    "x": 705,
-    "y": 1620,
+    "x": 695,
+    "y": 1660,
     "wires": [],
     "g": "editor-group-scenes"
   },
@@ -1108,8 +1133,8 @@
     "links": [
       "scene-result-out"
     ],
-    "x": 515,
-    "y": 1680,
+    "x": 505,
+    "y": 1720,
     "wires": [
       [
         "scene-status"
@@ -1125,8 +1150,8 @@
     "links": [
       "command-event-out"
     ],
-    "x": 515,
-    "y": 1720,
+    "x": 505,
+    "y": 1760,
     "wires": [
       [
         "command-event-display"
@@ -1146,8 +1171,8 @@
     "label": "Lệnh gần đây (tối đa 10)",
     "format": "{{msg.payload}}",
     "layout": "col-center",
-    "x": 700,
-    "y": 1720,
+    "x": 690,
+    "y": 1760,
     "wires": [],
     "g": "editor-group-scenes"
   },
@@ -1166,8 +1191,8 @@
     "resendOnRefresh": true,
     "templateScope": "local",
     "className": "r0-iot-hierarchy",
-    "x": 1300,
-    "y": 1600,
+    "x": 970,
+    "y": 1660,
     "wires": [
       [
         "r0-iot-mock-router"
@@ -1187,8 +1212,8 @@
     "initialize": "const create = global.get('createR0IotMock');\nif (typeof create !== 'function') throw new Error('R0-IOT mock module missing');\ncontext.set('mock', create());\nnode.send({topic:'r0-iot-snapshot',payload:context.get('mock').snapshot()});",
     "finalize": "context.set('mock', null);",
     "libs": [],
-    "x": 1310,
-    "y": 1700,
+    "x": 980,
+    "y": 1760,
     "wires": [
       [
         "r0-iot-template"
@@ -1203,8 +1228,8 @@
     "name": "Chuyển trạng thái thiết bị đến các công tắc",
     "func": "if (msg.topic === 'dashboard/board-presence') {\n    const output = [null, null, null, null, null, null];\n    for (const board of ['outdoor', 'esp32', 's3']) {\n        for (const port of ['j3', 'j4']) {\n            output.push(board === msg.board ? { boardOnline: msg.boardOnline, observedAt: msg.observedAt,\n                detectedKind: msg.port === port ? msg.detectedKind : undefined,\n                reading: msg.boardOnline && msg.port === port && msg.detectedKind === 'dht11'\n                    ? flow.get('dhtLatest_' + ['outdoor', 'esp32', 's3'].indexOf(board) + '_' + (port === 'j3' ? 0 : 1))\n                    : undefined,\n                opto: board === 'esp32' && msg.boardOnline && msg.port === port && msg.detectedKind === 'switch'\n                    ? flow.get('indoorOpto_' + port.toUpperCase()) : undefined } : null);\n        }\n    }\n    return output;\n}\nconst slot = /^(INDOOR_ESP32|INDOOR_S3|OUTDOOR_ESP32)_(J3|J4)$/.exec(msg.topic);\nif (slot) {\n    const boardIndex = { OUTDOOR_ESP32: 0, INDOOR_ESP32: 1, INDOOR_S3: 2 }[slot[1]];\n    const portIndex = slot[2] === 'J3' ? 0 : 1;\n    const outputs = Array(12).fill(null);\n    outputs[6 + boardIndex * 2 + portIndex] = msg;\n    return outputs;\n}\nconst kinds = { empty: 'Chưa cắm', invalid: 'Module không hợp lệ', dht11: 'Không phải công tắc (DHT11)', light: 'Không phải công tắc (quang trở)' };\nif (msg.topic === 'outdoor/ui/start') {\n const wait = { payload: 'Chờ nhận diện module' };\n return [null, { ...wait }, { ...wait }, { enabled: false }, { enabled: false }, { payload: { widgets: { hide: [\"switch-on-SW02\",\"switch-off-SW02\",\"switch-on-SW03\",\"switch-off-SW03\"] } } }];\n}\nif (!['SW01', 'SW02'].includes(msg.topic)) return null;\nconst enabled = msg.moduleKind === 'switch' && msg.control?.online === true && typeof msg.control?.switch_state === 'boolean';\nconst display = { ...msg, payload: kinds[msg.moduleKind] ?? (msg.moduleKind === 'switch' ? msg.payload : 'Chờ nhận diện module') };\nconst availability = { enabled };\nconst buttons = msg.topic === 'SW01' ? [\"switch-on-SW02\",\"switch-off-SW02\"] : [\"switch-on-SW03\",\"switch-off-SW03\"];\nconst visibility = { payload: { widgets: { [msg.moduleKind === 'switch' ? 'show' : 'hide']: buttons } } };\nreturn msg.topic === 'SW01' ? [null, display, null, availability, null, visibility] : [null, null, display, null, availability, visibility];",
     "outputs": 12,
-    "x": 390,
-    "y": 1160,
+    "x": 470,
+    "y": 980,
     "wires": [
       [
         "control-display"
@@ -1265,8 +1290,8 @@
     "enableClick": true,
     "enablePointerdown": false,
     "enablePointerup": false,
-    "x": 820,
-    "y": 1140,
+    "x": 900,
+    "y": 1040,
     "wires": [
       [
         "control-intent-out"
@@ -1292,8 +1317,8 @@
     "enableClick": true,
     "enablePointerdown": false,
     "enablePointerup": false,
-    "x": 820,
-    "y": 1060,
+    "x": 900,
+    "y": 960,
     "wires": [
       [
         "control-intent-out"
@@ -1312,8 +1337,8 @@
     "label": "Ngoài trời / J4 · SW02",
     "format": "{{msg.payload}}",
     "layout": "col-center",
-    "x": 1520,
-    "y": 1320,
+    "x": 790,
+    "y": 1340,
     "wires": []
   },
   {
@@ -1335,8 +1360,8 @@
     "enableClick": true,
     "enablePointerdown": false,
     "enablePointerup": false,
-    "x": 820,
-    "y": 1100,
+    "x": 900,
+    "y": 1000,
     "wires": [
       [
         "control-intent-out"
@@ -1362,8 +1387,8 @@
     "enableClick": true,
     "enablePointerdown": false,
     "enablePointerup": false,
-    "x": 820,
-    "y": 1020,
+    "x": 900,
+    "y": 920,
     "wires": [
       [
         "control-intent-out"
@@ -1386,8 +1411,8 @@
     "once": true,
     "onceDelay": "0.2",
     "topic": "outdoor/ui/start",
-    "x": 110,
-    "y": 1240,
+    "x": 130,
+    "y": 980,
     "wires": [
       [
         "control-display-route"
@@ -1399,7 +1424,7 @@
     "type": "function",
     "z": "local-ui",
     "name": "Phân luồng mẫu DHT11 theo bo mạch",
-    "func": "const p = msg.payload;\nconst switchBoard = ['INDOOR_ESP32', 'OUTDOOR_ESP32', 'INDOOR_S3'].indexOf(msg.boardId);\nif (switchBoard >= 0 && p?.simulated === false &&\n    ['J3', 'J4'].includes(p.port) && msg.deviceId === msg.boardId + '_' + p.port &&\n    ['empty', 'switch', 'invalid', 'light'].includes(p.module_kind)) {\n    const outputs = Array(12).fill(null);\n    outputs[6 + 2 * switchBoard + (p.port === 'J3' ? 0 : 1)] = {\n        portSample: { kind: p.module_kind, value: p.opto, timestamp: msg.timestamp, type: p.module_type }\n    };\n    return outputs;\n}\nif (p?.simulated !== false || p.sensor_kind !== 'dht11' ||\n    !['J3', 'J4'].includes(p.sensor_port) ||\n    !Number.isFinite(p.temperature) || !Number.isFinite(p.humidity)) return null;\nconst boardId = msg.boardId || msg.deviceId;\nconst board = ({OUTDOOR_ESP32: 0, SW01: 0, SW02: 0, INDOOR_ESP32: 1, INDOOR_S3: 2})[boardId];\nif (!Number.isInteger(board)) return null;\nconst boardLabels = {\"OUTDOOR_ESP32\":\"ESP32 ngoài trời\",\"INDOOR_ESP32\":\"ESP32 trong nhà\",\"INDOOR_S3\":\"ESP32-S3 trong nhà\"};\nconst labelId = board === 0 ? 'OUTDOOR_ESP32' : boardId;\nmsg.sensorLabel = boardLabels[labelId];\nconst port = p.sensor_port === \"J3\" ? 0 : 1;\nif (board === 0) {\n    const expected = boardId === 'OUTDOOR_ESP32'\n        ? 'OUTDOOR_ESP32_' + p.sensor_port : [\"SW01\", \"SW02\"][port];\n    if (msg.deviceId !== expected) return null;\n}\nconst out = Array(12).fill(null);\nout[2 * board + port] = { ...msg, sample: true };\nconst cardBoard = [1, 0, 2][board];\nout[6 + 2 * cardBoard + port] = {\n    portSample: { kind: 'dht11', timestamp: msg.timestamp, temperature: p.temperature, humidity: p.humidity }\n};\nflow.set('dhtLatest_' + board + '_' + port, {\n    temperature: p.temperature, humidity: p.humidity, timestamp: msg.timestamp\n});\nreturn out;",
+    "func": "const p = msg.payload;\nfunction record(id, sample) {\n    try { global.get('evidence')?.wifiCsv?.port(id, sample); }\n    catch (error) { node.error('Ghi CSV: ' + error.message); }\n}\nconst switchBoard = ['INDOOR_ESP32', 'OUTDOOR_ESP32', 'INDOOR_S3'].indexOf(msg.boardId);\nif (switchBoard >= 0 && p?.simulated === false &&\n    ['J3', 'J4'].includes(p.port) && msg.deviceId === msg.boardId + '_' + p.port &&\n    ['empty', 'switch', 'invalid', 'light'].includes(p.module_kind)) {\n    const outputs = Array(12).fill(null);\n    outputs[6 + 2 * switchBoard + (p.port === 'J3' ? 0 : 1)] = {\n        portSample: { kind: p.module_kind, value: p.opto, timestamp: msg.timestamp, type: p.module_type }\n    };\n    const kind = p.module_kind === 'switch' && ['light_switch', 'fan_switch'].includes(p.module_type)\n        ? p.module_type : p.module_kind;\n    record(msg.deviceId, { at: msg.timestamp, kind, opto: p.opto, command: p.commanded_state });\n    return outputs;\n}\nif (p?.simulated !== false || p.sensor_kind !== 'dht11' ||\n    !['J3', 'J4'].includes(p.sensor_port) ||\n    !Number.isFinite(p.temperature) || !Number.isFinite(p.humidity)) return null;\nconst boardId = msg.boardId || msg.deviceId;\nconst board = ({OUTDOOR_ESP32: 0, SW01: 0, SW02: 0, INDOOR_ESP32: 1, INDOOR_S3: 2})[boardId];\nif (!Number.isInteger(board)) return null;\nconst boardLabels = {\"OUTDOOR_ESP32\":\"ESP32 ngoài trời\",\"INDOOR_ESP32\":\"ESP32 trong nhà\",\"INDOOR_S3\":\"ESP32-S3 trong nhà\"};\nconst labelId = board === 0 ? 'OUTDOOR_ESP32' : boardId;\nmsg.sensorLabel = boardLabels[labelId];\nconst port = p.sensor_port === \"J3\" ? 0 : 1;\nif (board === 0) {\n    const expected = boardId === 'OUTDOOR_ESP32'\n        ? 'OUTDOOR_ESP32_' + p.sensor_port : [\"SW01\", \"SW02\"][port];\n    if (msg.deviceId !== expected) return null;\n}\nrecord(labelId + '_' + p.sensor_port, { at: msg.timestamp, kind: 'dht11',\n    temperature: p.temperature, humidity: p.humidity });\nconst out = Array(12).fill(null);\nout[2 * board + port] = { ...msg, sample: true };\nconst cardBoard = [1, 0, 2][board];\nout[6 + 2 * cardBoard + port] = {\n    portSample: { kind: 'dht11', timestamp: msg.timestamp, temperature: p.temperature, humidity: p.humidity }\n};\nflow.set('dhtLatest_' + board + '_' + port, {\n    temperature: p.temperature, humidity: p.humidity, timestamp: msg.timestamp\n});\nreturn out;",
     "outputs": 12,
     "x": 270,
     "y": 560,
@@ -1475,8 +1500,8 @@
     "ui": "48e2d5244d7464fc",
     "events": "none",
     "outputs": 1,
-    "x": 1030,
-    "y": 1280,
+    "x": 960,
+    "y": 1160,
     "wires": [
       []
     ]
@@ -1490,10 +1515,10 @@
     "order": 0,
     "width": 0,
     "height": 0,
-    "format": ".sh-port{height:100%;box-sizing:border-box;padding:12px 14px;border:1px solid #d6e0e8;border-left:4px solid #8295a4;border-radius:12px;background:#f8fafc;color:#162e40;}\n.sh-port.sh-online{border-left-color:#147959}.sh-badge{float:right;padding:2px 8px;border-radius:999px;background:#e7edf1;font-size:.8rem}.sh-online .sh-badge{background:#d9f2e8;color:#10533e}\n.sh-port button{margin:7px 6px 0 0;padding:5px 14px;border-radius:7px;background:#176c85;color:#fff}\n.sh-readings{display:flex;gap:10px 18px;align-items:center;flex-wrap:wrap;margin-top:8px}.sh-readings small,.sh-readings b{display:block}.sh-readings b{font-size:1.1rem}.sh-readings time{font-size:.75rem;color:#40596a}",
+    "format": ".sh-port{height:100%;box-sizing:border-box;padding:12px 14px;border:1px solid #d6e0e8;border-left:4px solid #8295a4;border-radius:12px;background:#f8fafc;color:#162e40;}\n.sh-port.sh-online{border-left-color:#147959}.sh-badge{float:right;padding:2px 8px;border-radius:999px;background:#e7edf1;font-size:.8rem}.sh-online .sh-badge{background:#d9f2e8;color:#10533e}\n.sh-port button{margin:7px 6px 0 0;padding:5px 14px;border-radius:7px;background:#176c85;color:#fff}\n.sh-readings{display:flex;gap:10px 18px;align-items:center;flex-wrap:wrap;margin-top:8px}.sh-readings small,.sh-readings b{display:block}.sh-readings b{font-size:1.1rem}.sh-readings time{font-size:.75rem;color:#40596a}\n/* Devices desktop presentation. The mobile layout uses the existing rules above. */\n@media (min-width: 1000px) {\n  #nrdb-page-telemetry-page {\n    grid-template-columns: repeat(3, minmax(0, 1fr));\n    gap: 16px;\n    padding: 20px;\n    align-items: start;\n  }\n  #nrdb-page-telemetry-page > #nrdb-ui-group-ota-demo-nav-group { grid-column: 1 / -1 !important; }\n  #nrdb-page-telemetry-page > :is(#nrdb-ui-group-outdoor-switch-group, #nrdb-ui-group-indoor-esp32-group, #nrdb-ui-group-indoor-s3-group) {\n    grid-column: span 1 !important;\n    min-width: 0;\n  }\n  #nrdb-page-telemetry-page .nrdb-ui-chart[id^=\"nrdb-ui-widget-port-\"] {\n    grid-column: 1 / -1 !important;\n    grid-row-end: span 1 !important;\n    grid-template-rows: minmax(0, 1fr) !important;\n    height: clamp(96px, calc((100dvh - 610px) / 2), 228px);\n    min-width: 0;\n  }\n  #nrdb-page-telemetry-page .nrdb-ui-chart[id^=\"nrdb-ui-widget-port-\"] > .nrdb-ui-chart-container {\n    grid-row-end: span 1 !important;\n    min-height: 0;\n  }\n  #nrdb-page-telemetry-page .v-card {\n    border-radius: 14px;\n    border-color: #cbd9e4;\n  }\n  #nrdb-page-telemetry-page .v-card-title {\n    color: #132f43;\n    font-size: 22px;\n    font-weight: 750;\n    line-height: 1.25;\n    white-space: normal;\n  }\n  #nrdb-page-telemetry-page .device-ota-nav { padding: 0; align-items: center; }\n  #nrdb-page-telemetry-page .device-ota-nav a { font-size: 16px; }\n  #nrdb-page-telemetry-page .device-debug {\n    padding: 10px 12px;\n    border-radius: 9px;\n    color: #17364d;\n    background: #eaf2f7;\n    font-size: 16px;\n    font-variant-numeric: tabular-nums;\n    line-height: 1.5;\n  }\n  #nrdb-page-telemetry-page .nrdb-ui-template:has(> .sh-port) {\n    grid-template-rows: auto !important;\n    grid-row-end: span 1 !important;\n  }\n  #nrdb-page-telemetry-page .sh-port {\n    grid-row-end: auto !important;\n    height: auto;\n    min-height: 112px;\n    padding: 13px;\n    font-size: 17px;\n    line-height: 1.4;\n    display: flow-root;\n  }\n  #nrdb-page-telemetry-page .sh-port > strong { font-size: 19px; }\n  #nrdb-page-telemetry-page .sh-badge {\n    font-size: 14px;\n    font-weight: 650;\n    max-width: 68%;\n    overflow-wrap: anywhere;\n    text-align: right;\n  }\n  #nrdb-page-telemetry-page .sh-port button { font-size: 16px; min-height: 36px; }\n  #nrdb-page-telemetry-page .sh-readings small,\n  #nrdb-page-telemetry-page .sh-readings time { font-size: 14px; }\n  #nrdb-page-telemetry-page .sh-readings b { font-size: 25px; }\n}\n",
     "templateScope": "page:style",
-    "x": 300,
-    "y": 1760,
+    "x": 120,
+    "y": 1780,
     "wires": [
       []
     ],
@@ -1510,8 +1535,8 @@
     "height": 1,
     "format": "<template><div><a href=\"devices\">Về Smart Home</a><div aria-label=\"Màu theo board\" style=\"display:flex;flex-wrap:wrap;gap:0.5rem 1rem;margin-top:0.5rem\"><span><span aria-hidden=\"true\" style=\"color:#b45309\">●</span> ESP32 ngoài trời</span><span><span aria-hidden=\"true\" style=\"color:#087e8b\">●</span> ESP32 trong nhà</span><span><span aria-hidden=\"true\" style=\"color:#7548c4\">●</span> ESP32-S3 trong nhà</span></div></div></template>",
     "templateScope": "local",
-    "x": 300,
-    "y": 1720,
+    "x": 150,
+    "y": 1740,
     "wires": [
       []
     ]
@@ -1549,7 +1574,7 @@
     "height": 8,
     "interpolation": "linear",
     "x": 830,
-    "y": 340,
+    "y": 380,
     "wires": [
       []
     ],
@@ -1630,7 +1655,7 @@
     "height": 8,
     "interpolation": "linear",
     "x": 820,
-    "y": 220,
+    "y": 260,
     "wires": [
       []
     ],
@@ -1711,7 +1736,7 @@
     "height": 8,
     "interpolation": "linear",
     "x": 830,
-    "y": 20,
+    "y": 60,
     "wires": [
       []
     ],
@@ -1752,7 +1777,7 @@
     "height": 8,
     "interpolation": "linear",
     "x": 820,
-    "y": 260,
+    "y": 300,
     "wires": [
       []
     ],
@@ -1772,7 +1797,7 @@
     "format": "<template>\n  <div class=\"sh-port\" :class=\"{'sh-online': connected}\">\n    <component :is=\"'style'\" v-if=\"!showCharts\">#nrdb-ui-widget-port-outdoor-j3-temperature, #nrdb-ui-widget-port-outdoor-j3-humidity { display: none !important; }</component>\n    <component :is=\"'style'\">#nrdb-ui-widget-switch-on-SW02, #nrdb-ui-widget-switch-off-SW02 { display: none !important; }</component>\n    <strong>Cổng J3</strong> <span class=\"sh-badge\">{{ label }}</span>\n    <div v-if=\"showCharts && reading\" class=\"sh-readings\">\n      <div><small>Nhiệt độ</small><b>{{ reading.temperature.toFixed(1) }} °C</b></div>\n      <div><small>Độ ẩm</small><b>{{ reading.humidity }} %</b></div>\n      <time>Đo lúc {{ new Date(reading.timestamp).toLocaleTimeString('vi-VN') }}</time>\n    </div>\n    <div v-if=\"connected && kind === 'switch'\">Opto: <b>{{ optoLabel }}</b></div>\n    <div v-if=\"connected && kind === 'switch'\">\n      <button :disabled=\"!connected\" @click=\"send({ topic: 'control/local/OUTDOOR_ESP32_J3', payload: true })\">Bật</button>\n      <button :disabled=\"!connected\" @click=\"send({ topic: 'control/local/OUTDOOR_ESP32_J3', payload: false })\">Tắt</button>\n    </div>\n  </div>\n</template>\n<script>\nexport default {\n  data() { return { kind: '', state: '', lastSample: 0, reading: null, lastModuleSample: 0, opto: null, lastSeen: 0, boardOffline: true, now: Date.now(), timer: null }; },\n  computed: {\n    optoLabel() {\n      if (!this.opto || this.now - this.opto.timestamp >= 8000) return 'Chờ phản hồi';\n      return this.opto.value ? 'Bật' : 'Tắt';\n    },\n    connected() { return !this.boardOffline && this.now - this.lastSeen <= 15000; },\n    showCharts() { return this.connected && this.kind === 'dht11' && this.now - this.lastSample < 25000 && this.lastSample > 0; },\n    label() {\n      if (!this.connected) return 'Mất kết nối';\n      if (this.kind === 'switch' && this.opto && this.now - this.opto.timestamp < 8000) {\n        if (this.opto.type === 'light_switch') return 'Công tắc đèn';\n        if (this.opto.type === 'fan_switch') return 'Công tắc quạt';\n      }\n      if (this.kind === 'dht11' && !this.showCharts) return 'DHT11 · Chờ mẫu';\n      return ({ empty: 'Trống', switch: 'Công tắc', dht11: 'DHT11', light: 'Quang trở',\n        invalid: 'Không nhận diện', offline: 'Mất kết nối' })[this.kind] || 'Chưa nhận trạng thái';\n    }\n  },\n  watch: {\n    msg: { immediate: true, flush: 'sync', handler(message) {\n      if (!message) return;\n      if (message.portSample) {\n        this.opto = typeof message.portSample.value === 'boolean' ? message.portSample : null;\n        this.lastModuleSample = message.portSample.timestamp;\n        this.boardOffline = false;\n        this.lastSeen = message.portSample.timestamp;\n        this.kind = message.portSample.kind;\n        if (this.kind === 'dht11') {\n          this.reading = message.portSample;\n          this.lastSample = message.portSample.timestamp;\n        } else {\n          this.lastSample = 0;\n        }\n        this.now = Date.now();\n        return;\n      }\n      if (typeof message.boardOnline === 'boolean') {\n        this.boardOffline = !message.boardOnline;\n        if (message.boardOnline) { this.lastSeen = message.observedAt; this.now = Date.now(); }\n        else { this.kind = ''; this.state = ''; this.lastSample = 0; }\n        if (message.detectedKind) {\n          if (this.kind !== message.detectedKind) this.lastSample = 0;\n          this.kind = message.detectedKind;\n          const reading = message.reading;\n          if (reading && Date.now() - reading.timestamp < 25000) {\n            this.reading = reading;\n            this.lastSample = reading.timestamp;\n          }\n        }\n        return;\n      }\n      if (message.sample === true) {\n        this.boardOffline = false;\n        this.lastSeen = message.timestamp;\n        this.now = Date.now();\n        this.reading = { temperature: message.payload.temperature, humidity: message.payload.humidity, timestamp: message.timestamp };\n        this.kind = 'dht11';\n        this.lastSample = Date.now();\n        this.now = this.lastSample;\n        return;\n      }\n      const next = this.now - this.lastModuleSample < 15000 ? this.kind : (message.moduleKind || this.kind);\n      if (next !== this.kind) this.lastSample = 0;\n      this.kind = next;\n      this.state = typeof message.payload === 'string' ? message.payload : '';\n    } }\n  },\n  mounted() { this.timer = setInterval(() => { this.now = Date.now(); }, 1000); },\n  unmounted() { clearInterval(this.timer); }\n}\n</script>",
     "templateScope": "local",
     "x": 800,
-    "y": 520,
+    "y": 600,
     "wires": [
       [
         "control-intent-out"
@@ -1813,7 +1838,7 @@
     "height": 8,
     "interpolation": "linear",
     "x": 830,
-    "y": 60,
+    "y": 100,
     "wires": [
       []
     ],
@@ -1853,8 +1878,8 @@
     "width": 6,
     "height": 8,
     "interpolation": "linear",
-    "x": 1500,
-    "y": 1060,
+    "x": 1340,
+    "y": 1120,
     "wires": [
       []
     ],
@@ -1874,7 +1899,7 @@
     "format": "<template>\n  <div class=\"sh-port\" :class=\"{'sh-online': connected}\">\n    <component :is=\"'style'\" v-if=\"!showCharts\">#nrdb-ui-widget-port-outdoor-j4-temperature, #nrdb-ui-widget-port-outdoor-j4-humidity { display: none !important; }</component>\n    <component :is=\"'style'\">#nrdb-ui-widget-switch-on-SW03, #nrdb-ui-widget-switch-off-SW03 { display: none !important; }</component>\n    <strong>Cổng J4</strong> <span class=\"sh-badge\">{{ label }}</span>\n    <div v-if=\"showCharts && reading\" class=\"sh-readings\">\n      <div><small>Nhiệt độ</small><b>{{ reading.temperature.toFixed(1) }} °C</b></div>\n      <div><small>Độ ẩm</small><b>{{ reading.humidity }} %</b></div>\n      <time>Đo lúc {{ new Date(reading.timestamp).toLocaleTimeString('vi-VN') }}</time>\n    </div>\n    <div v-if=\"connected && kind === 'switch'\">Opto: <b>{{ optoLabel }}</b></div>\n    <div v-if=\"connected && kind === 'switch'\">\n      <button :disabled=\"!connected\" @click=\"send({ topic: 'control/local/OUTDOOR_ESP32_J4', payload: true })\">Bật</button>\n      <button :disabled=\"!connected\" @click=\"send({ topic: 'control/local/OUTDOOR_ESP32_J4', payload: false })\">Tắt</button>\n    </div>\n  </div>\n</template>\n<script>\nexport default {\n  data() { return { kind: '', state: '', lastSample: 0, reading: null, lastModuleSample: 0, opto: null, lastSeen: 0, boardOffline: true, now: Date.now(), timer: null }; },\n  computed: {\n    optoLabel() {\n      if (!this.opto || this.now - this.opto.timestamp >= 8000) return 'Chờ phản hồi';\n      return this.opto.value ? 'Bật' : 'Tắt';\n    },\n    connected() { return !this.boardOffline && this.now - this.lastSeen <= 15000; },\n    showCharts() { return this.connected && this.kind === 'dht11' && this.now - this.lastSample < 25000 && this.lastSample > 0; },\n    label() {\n      if (!this.connected) return 'Mất kết nối';\n      if (this.kind === 'switch' && this.opto && this.now - this.opto.timestamp < 8000) {\n        if (this.opto.type === 'light_switch') return 'Công tắc đèn';\n        if (this.opto.type === 'fan_switch') return 'Công tắc quạt';\n      }\n      if (this.kind === 'dht11' && !this.showCharts) return 'DHT11 · Chờ mẫu';\n      return ({ empty: 'Trống', switch: 'Công tắc', dht11: 'DHT11', light: 'Quang trở',\n        invalid: 'Không nhận diện', offline: 'Mất kết nối' })[this.kind] || 'Chưa nhận trạng thái';\n    }\n  },\n  watch: {\n    msg: { immediate: true, flush: 'sync', handler(message) {\n      if (!message) return;\n      if (message.portSample) {\n        this.opto = typeof message.portSample.value === 'boolean' ? message.portSample : null;\n        this.lastModuleSample = message.portSample.timestamp;\n        this.boardOffline = false;\n        this.lastSeen = message.portSample.timestamp;\n        this.kind = message.portSample.kind;\n        if (this.kind === 'dht11') {\n          this.reading = message.portSample;\n          this.lastSample = message.portSample.timestamp;\n        } else {\n          this.lastSample = 0;\n        }\n        this.now = Date.now();\n        return;\n      }\n      if (typeof message.boardOnline === 'boolean') {\n        this.boardOffline = !message.boardOnline;\n        if (message.boardOnline) { this.lastSeen = message.observedAt; this.now = Date.now(); }\n        else { this.kind = ''; this.state = ''; this.lastSample = 0; }\n        if (message.detectedKind) {\n          if (this.kind !== message.detectedKind) this.lastSample = 0;\n          this.kind = message.detectedKind;\n          const reading = message.reading;\n          if (reading && Date.now() - reading.timestamp < 25000) {\n            this.reading = reading;\n            this.lastSample = reading.timestamp;\n          }\n        }\n        return;\n      }\n      if (message.sample === true) {\n        this.boardOffline = false;\n        this.lastSeen = message.timestamp;\n        this.now = Date.now();\n        this.reading = { temperature: message.payload.temperature, humidity: message.payload.humidity, timestamp: message.timestamp };\n        this.kind = 'dht11';\n        this.lastSample = Date.now();\n        this.now = this.lastSample;\n        return;\n      }\n      const next = this.now - this.lastModuleSample < 15000 ? this.kind : (message.moduleKind || this.kind);\n      if (next !== this.kind) this.lastSample = 0;\n      this.kind = next;\n      this.state = typeof message.payload === 'string' ? message.payload : '';\n    } }\n  },\n  mounted() { this.timer = setInterval(() => { this.now = Date.now(); }, 1000); },\n  unmounted() { clearInterval(this.timer); }\n}\n</script>",
     "templateScope": "local",
     "x": 800,
-    "y": 580,
+    "y": 660,
     "wires": [
       [
         "control-intent-out"
@@ -1915,7 +1940,7 @@
     "height": 8,
     "interpolation": "linear",
     "x": 830,
-    "y": 100,
+    "y": 140,
     "wires": [
       []
     ],
@@ -1955,8 +1980,8 @@
     "width": 6,
     "height": 8,
     "interpolation": "linear",
-    "x": 1500,
-    "y": 880,
+    "x": 1340,
+    "y": 940,
     "wires": [
       []
     ],
@@ -1976,7 +2001,7 @@
     "format": "<template>\n  <div class=\"sh-port\" :class=\"{'sh-online': connected}\">\n    <component :is=\"'style'\" v-if=\"!showCharts\">#nrdb-ui-widget-port-esp32-j3-temperature, #nrdb-ui-widget-port-esp32-j3-humidity { display: none !important; }</component>\n    <strong>Cổng J3</strong> <span class=\"sh-badge\">{{ label }}</span>\n    <div v-if=\"showCharts && reading\" class=\"sh-readings\">\n      <div><small>Nhiệt độ</small><b>{{ reading.temperature.toFixed(1) }} °C</b></div>\n      <div><small>Độ ẩm</small><b>{{ reading.humidity }} %</b></div>\n      <time>Đo lúc {{ new Date(reading.timestamp).toLocaleTimeString('vi-VN') }}</time>\n    </div>\n    <div v-if=\"connected && kind === 'switch'\" class=\"sh-switch-feedback\">\n      <div>Opto: <b>{{ optoLabel }}</b></div>\n      <small v-if=\"state && state.includes('ESP từ chối')\">Lệnh trước: board báo chưa thực hiện được</small>\n    </div>\n    <div v-if=\"connected && kind === 'switch'\">\n      <button :disabled=\"!connected\" @click=\"send({ topic: 'control/local/INDOOR_ESP32_J3', payload: true })\">Bật</button>\n      <button :disabled=\"!connected\" @click=\"send({ topic: 'control/local/INDOOR_ESP32_J3', payload: false })\">Tắt</button>\n    </div>\n  </div>\n</template>\n<script>\nexport default {\n  data() { return { kind: '', state: '', lastSample: 0, reading: null, lastModuleSample: 0, opto: null, lastSeen: 0, boardOffline: true, now: Date.now(), timer: null }; },\n  computed: {\n    optoLabel() {\n      if (!this.opto || this.now - this.opto.timestamp >= 8000) return 'Chờ phản hồi';\n      return this.opto.value ? 'Bật' : 'Tắt';\n    },\n    connected() { return !this.boardOffline && this.now - this.lastSeen <= 15000; },\n    showCharts() { return this.connected && this.kind === 'dht11' && this.now - this.lastSample < 25000 && this.lastSample > 0; },\n    label() {\n      if (!this.connected) return 'Mất kết nối';\n      if (this.kind === 'switch' && this.opto && this.now - this.opto.timestamp < 8000) {\n        if (this.opto.type === 'light_switch') return 'Công tắc đèn';\n        if (this.opto.type === 'fan_switch') return 'Công tắc quạt';\n      }\n      if (this.kind === 'dht11' && !this.showCharts) return 'DHT11 · Chờ mẫu';\n      return ({ empty: 'Trống', switch: 'Công tắc', dht11: 'DHT11', light: 'Quang trở',\n        invalid: 'Không nhận diện', offline: 'Mất kết nối' })[this.kind] || 'Chưa nhận trạng thái';\n    }\n  },\n  watch: {\n    msg: { immediate: true, flush: 'sync', handler(message) {\n      if (!message) return;\n      if (message.portSample) {\n        this.opto = typeof message.portSample.value === 'boolean' ? message.portSample : null;\n        this.lastModuleSample = message.portSample.timestamp;\n        this.boardOffline = false;\n        this.lastSeen = message.portSample.timestamp;\n        this.kind = message.portSample.kind;\n        if (this.kind === 'dht11') {\n          this.reading = message.portSample;\n          this.lastSample = message.portSample.timestamp;\n        } else {\n          this.lastSample = 0;\n        }\n        this.now = Date.now();\n        return;\n      }\n      if (typeof message.boardOnline === 'boolean') {\n        this.boardOffline = !message.boardOnline;\n        if (message.boardOnline) { this.lastSeen = message.observedAt; this.now = Date.now(); }\n        else { this.kind = ''; this.state = ''; this.lastSample = 0; }\n        if (message.detectedKind) {\n          if (this.kind !== message.detectedKind) this.lastSample = 0;\n          this.kind = message.detectedKind;\n          this.opto = this.kind === 'switch' ? (message.opto ?? this.opto) : null;\n          const reading = message.reading;\n          if (reading && Date.now() - reading.timestamp < 25000) {\n            this.reading = reading;\n            this.lastSample = reading.timestamp;\n          }\n        }\n        return;\n      }\n      if (message.sample === true) {\n        this.boardOffline = false;\n        this.lastSeen = message.timestamp;\n        this.now = Date.now();\n        this.reading = { temperature: message.payload.temperature, humidity: message.payload.humidity, timestamp: message.timestamp };\n        this.kind = 'dht11';\n        this.lastSample = Date.now();\n        this.now = this.lastSample;\n        return;\n      }\n      const next = this.now - this.lastModuleSample < 15000 ? this.kind : (message.moduleKind || this.kind);\n      if (next !== this.kind) this.lastSample = 0;\n      this.kind = next;\n      this.state = typeof message.payload === 'string' ? message.payload : '';\n    } }\n  },\n  mounted() { this.timer = setInterval(() => { this.now = Date.now(); }, 1000); },\n  unmounted() { clearInterval(this.timer); }\n}\n</script>",
     "templateScope": "local",
     "x": 800,
-    "y": 400,
+    "y": 480,
     "wires": [
       [
         "control-intent-out"
@@ -2017,7 +2042,7 @@
     "height": 8,
     "interpolation": "linear",
     "x": 830,
-    "y": 140,
+    "y": 180,
     "wires": [
       []
     ],
@@ -2057,8 +2082,8 @@
     "width": 6,
     "height": 8,
     "interpolation": "linear",
-    "x": 1500,
-    "y": 920,
+    "x": 1340,
+    "y": 980,
     "wires": [
       []
     ],
@@ -2078,7 +2103,7 @@
     "format": "<template>\n  <div class=\"sh-port\" :class=\"{'sh-online': connected}\">\n    <component :is=\"'style'\" v-if=\"!showCharts\">#nrdb-ui-widget-port-esp32-j4-temperature, #nrdb-ui-widget-port-esp32-j4-humidity { display: none !important; }</component>\n    <strong>Cổng J4</strong> <span class=\"sh-badge\">{{ label }}</span>\n    <div v-if=\"showCharts && reading\" class=\"sh-readings\">\n      <div><small>Nhiệt độ</small><b>{{ reading.temperature.toFixed(1) }} °C</b></div>\n      <div><small>Độ ẩm</small><b>{{ reading.humidity }} %</b></div>\n      <time>Đo lúc {{ new Date(reading.timestamp).toLocaleTimeString('vi-VN') }}</time>\n    </div>\n    <div v-if=\"connected && kind === 'switch'\" class=\"sh-switch-feedback\">\n      <div>Opto: <b>{{ optoLabel }}</b></div>\n      <small v-if=\"state && state.includes('ESP từ chối')\">Lệnh trước: board báo chưa thực hiện được</small>\n    </div>\n    <div v-if=\"connected && kind === 'switch'\">\n      <button :disabled=\"!connected\" @click=\"send({ topic: 'control/local/INDOOR_ESP32_J4', payload: true })\">Bật</button>\n      <button :disabled=\"!connected\" @click=\"send({ topic: 'control/local/INDOOR_ESP32_J4', payload: false })\">Tắt</button>\n    </div>\n  </div>\n</template>\n<script>\nexport default {\n  data() { return { kind: '', state: '', lastSample: 0, reading: null, lastModuleSample: 0, opto: null, lastSeen: 0, boardOffline: true, now: Date.now(), timer: null }; },\n  computed: {\n    optoLabel() {\n      if (!this.opto || this.now - this.opto.timestamp >= 8000) return 'Chờ phản hồi';\n      return this.opto.value ? 'Bật' : 'Tắt';\n    },\n    connected() { return !this.boardOffline && this.now - this.lastSeen <= 15000; },\n    showCharts() { return this.connected && this.kind === 'dht11' && this.now - this.lastSample < 25000 && this.lastSample > 0; },\n    label() {\n      if (!this.connected) return 'Mất kết nối';\n      if (this.kind === 'switch' && this.opto && this.now - this.opto.timestamp < 8000) {\n        if (this.opto.type === 'light_switch') return 'Công tắc đèn';\n        if (this.opto.type === 'fan_switch') return 'Công tắc quạt';\n      }\n      if (this.kind === 'dht11' && !this.showCharts) return 'DHT11 · Chờ mẫu';\n      return ({ empty: 'Trống', switch: 'Công tắc', dht11: 'DHT11', light: 'Quang trở',\n        invalid: 'Không nhận diện', offline: 'Mất kết nối' })[this.kind] || 'Chưa nhận trạng thái';\n    }\n  },\n  watch: {\n    msg: { immediate: true, flush: 'sync', handler(message) {\n      if (!message) return;\n      if (message.portSample) {\n        this.opto = typeof message.portSample.value === 'boolean' ? message.portSample : null;\n        this.lastModuleSample = message.portSample.timestamp;\n        this.boardOffline = false;\n        this.lastSeen = message.portSample.timestamp;\n        this.kind = message.portSample.kind;\n        if (this.kind === 'dht11') {\n          this.reading = message.portSample;\n          this.lastSample = message.portSample.timestamp;\n        } else {\n          this.lastSample = 0;\n        }\n        this.now = Date.now();\n        return;\n      }\n      if (typeof message.boardOnline === 'boolean') {\n        this.boardOffline = !message.boardOnline;\n        if (message.boardOnline) { this.lastSeen = message.observedAt; this.now = Date.now(); }\n        else { this.kind = ''; this.state = ''; this.lastSample = 0; }\n        if (message.detectedKind) {\n          if (this.kind !== message.detectedKind) this.lastSample = 0;\n          this.kind = message.detectedKind;\n          this.opto = this.kind === 'switch' ? (message.opto ?? this.opto) : null;\n          const reading = message.reading;\n          if (reading && Date.now() - reading.timestamp < 25000) {\n            this.reading = reading;\n            this.lastSample = reading.timestamp;\n          }\n        }\n        return;\n      }\n      if (message.sample === true) {\n        this.boardOffline = false;\n        this.lastSeen = message.timestamp;\n        this.now = Date.now();\n        this.reading = { temperature: message.payload.temperature, humidity: message.payload.humidity, timestamp: message.timestamp };\n        this.kind = 'dht11';\n        this.lastSample = Date.now();\n        this.now = this.lastSample;\n        return;\n      }\n      const next = this.now - this.lastModuleSample < 15000 ? this.kind : (message.moduleKind || this.kind);\n      if (next !== this.kind) this.lastSample = 0;\n      this.kind = next;\n      this.state = typeof message.payload === 'string' ? message.payload : '';\n    } }\n  },\n  mounted() { this.timer = setInterval(() => { this.now = Date.now(); }, 1000); },\n  unmounted() { clearInterval(this.timer); }\n}\n</script>",
     "templateScope": "local",
     "x": 800,
-    "y": 460,
+    "y": 540,
     "wires": [
       [
         "control-intent-out"
@@ -2119,7 +2144,7 @@
     "height": 8,
     "interpolation": "linear",
     "x": 830,
-    "y": 180,
+    "y": 220,
     "wires": [
       []
     ],
@@ -2159,8 +2184,8 @@
     "width": 6,
     "height": 8,
     "interpolation": "linear",
-    "x": 1500,
-    "y": 960,
+    "x": 1340,
+    "y": 1020,
     "wires": [
       []
     ],
@@ -2180,7 +2205,7 @@
     "format": "<template>\n  <div class=\"sh-port\" :class=\"{'sh-online': connected}\">\n    <component :is=\"'style'\" v-if=\"!showCharts\">#nrdb-ui-widget-port-s3-j3-temperature, #nrdb-ui-widget-port-s3-j3-humidity { display: none !important; }</component>\n    <strong>Cổng J3</strong> <span class=\"sh-badge\">{{ label }}</span>\n    <div v-if=\"showCharts && reading\" class=\"sh-readings\">\n      <div><small>Nhiệt độ</small><b>{{ reading.temperature.toFixed(1) }} °C</b></div>\n      <div><small>Độ ẩm</small><b>{{ reading.humidity }} %</b></div>\n      <time>Đo lúc {{ new Date(reading.timestamp).toLocaleTimeString('vi-VN') }}</time>\n    </div>\n    <div v-if=\"connected && kind === 'switch'\">Opto: <b>{{ optoLabel }}</b></div>\n    <div v-if=\"connected && kind === 'switch'\">\n      <button :disabled=\"!connected\" @click=\"send({ topic: 'control/local/INDOOR_S3_J3', payload: true })\">Bật</button>\n      <button :disabled=\"!connected\" @click=\"send({ topic: 'control/local/INDOOR_S3_J3', payload: false })\">Tắt</button>\n    </div>\n  </div>\n</template>\n<script>\nexport default {\n  data() { return { kind: '', state: '', lastSample: 0, reading: null, lastModuleSample: 0, opto: null, lastSeen: 0, boardOffline: true, now: Date.now(), timer: null }; },\n  computed: {\n    optoLabel() {\n      if (!this.opto || this.now - this.opto.timestamp >= 8000) return 'Chờ phản hồi';\n      return this.opto.value ? 'Bật' : 'Tắt';\n    },\n    connected() { return !this.boardOffline && this.now - this.lastSeen <= 15000; },\n    showCharts() { return this.connected && this.kind === 'dht11' && this.now - this.lastSample < 25000 && this.lastSample > 0; },\n    label() {\n      if (!this.connected) return 'Mất kết nối';\n      if (this.kind === 'switch' && this.opto && this.now - this.opto.timestamp < 8000) {\n        if (this.opto.type === 'light_switch') return 'Công tắc đèn';\n        if (this.opto.type === 'fan_switch') return 'Công tắc quạt';\n      }\n      if (this.kind === 'dht11' && !this.showCharts) return 'DHT11 · Chờ mẫu';\n      return ({ empty: 'Trống', switch: 'Công tắc', dht11: 'DHT11', light: 'Quang trở',\n        invalid: 'Không nhận diện', offline: 'Mất kết nối' })[this.kind] || 'Chưa nhận trạng thái';\n    }\n  },\n  watch: {\n    msg: { immediate: true, flush: 'sync', handler(message) {\n      if (!message) return;\n      if (message.portSample) {\n        this.opto = typeof message.portSample.value === 'boolean' ? message.portSample : null;\n        this.lastModuleSample = message.portSample.timestamp;\n        this.boardOffline = false;\n        this.lastSeen = message.portSample.timestamp;\n        this.kind = message.portSample.kind;\n        if (this.kind === 'dht11') {\n          this.reading = message.portSample;\n          this.lastSample = message.portSample.timestamp;\n        } else {\n          this.lastSample = 0;\n        }\n        this.now = Date.now();\n        return;\n      }\n      if (typeof message.boardOnline === 'boolean') {\n        this.boardOffline = !message.boardOnline;\n        if (message.boardOnline) { this.lastSeen = message.observedAt; this.now = Date.now(); }\n        else { this.kind = ''; this.state = ''; this.lastSample = 0; }\n        if (message.detectedKind) {\n          if (this.kind !== message.detectedKind) this.lastSample = 0;\n          this.kind = message.detectedKind;\n          const reading = message.reading;\n          if (reading && Date.now() - reading.timestamp < 25000) {\n            this.reading = reading;\n            this.lastSample = reading.timestamp;\n          }\n        }\n        return;\n      }\n      if (message.sample === true) {\n        this.boardOffline = false;\n        this.lastSeen = message.timestamp;\n        this.now = Date.now();\n        this.reading = { temperature: message.payload.temperature, humidity: message.payload.humidity, timestamp: message.timestamp };\n        this.kind = 'dht11';\n        this.lastSample = Date.now();\n        this.now = this.lastSample;\n        return;\n      }\n      const next = this.now - this.lastModuleSample < 15000 ? this.kind : (message.moduleKind || this.kind);\n      if (next !== this.kind) this.lastSample = 0;\n      this.kind = next;\n      this.state = typeof message.payload === 'string' ? message.payload : '';\n    } }\n  },\n  mounted() { this.timer = setInterval(() => { this.now = Date.now(); }, 1000); },\n  unmounted() { clearInterval(this.timer); }\n}\n</script>",
     "templateScope": "local",
     "x": 800,
-    "y": 640,
+    "y": 720,
     "wires": [
       [
         "control-intent-out"
@@ -2221,7 +2246,7 @@
     "height": 8,
     "interpolation": "linear",
     "x": 830,
-    "y": 300,
+    "y": 340,
     "wires": [
       []
     ],
@@ -2261,8 +2286,8 @@
     "width": 6,
     "height": 8,
     "interpolation": "linear",
-    "x": 1500,
-    "y": 1000,
+    "x": 1340,
+    "y": 1060,
     "wires": [
       []
     ],
@@ -2281,8 +2306,8 @@
     "height": 3,
     "format": "<template>\n  <div class=\"sh-port\" :class=\"{'sh-online': connected}\">\n    <component :is=\"'style'\" v-if=\"!showCharts\">#nrdb-ui-widget-port-s3-j4-temperature, #nrdb-ui-widget-port-s3-j4-humidity { display: none !important; }</component>\n    <strong>Cổng J4</strong> <span class=\"sh-badge\">{{ label }}</span>\n    <div v-if=\"showCharts && reading\" class=\"sh-readings\">\n      <div><small>Nhiệt độ</small><b>{{ reading.temperature.toFixed(1) }} °C</b></div>\n      <div><small>Độ ẩm</small><b>{{ reading.humidity }} %</b></div>\n      <time>Đo lúc {{ new Date(reading.timestamp).toLocaleTimeString('vi-VN') }}</time>\n    </div>\n    <div v-if=\"connected && kind === 'switch'\">Opto: <b>{{ optoLabel }}</b></div>\n    <div v-if=\"connected && kind === 'switch'\">\n      <button :disabled=\"!connected\" @click=\"send({ topic: 'control/local/INDOOR_S3_J4', payload: true })\">Bật</button>\n      <button :disabled=\"!connected\" @click=\"send({ topic: 'control/local/INDOOR_S3_J4', payload: false })\">Tắt</button>\n    </div>\n  </div>\n</template>\n<script>\nexport default {\n  data() { return { kind: '', state: '', lastSample: 0, reading: null, lastModuleSample: 0, opto: null, lastSeen: 0, boardOffline: true, now: Date.now(), timer: null }; },\n  computed: {\n    optoLabel() {\n      if (!this.opto || this.now - this.opto.timestamp >= 8000) return 'Chờ phản hồi';\n      return this.opto.value ? 'Bật' : 'Tắt';\n    },\n    connected() { return !this.boardOffline && this.now - this.lastSeen <= 15000; },\n    showCharts() { return this.connected && this.kind === 'dht11' && this.now - this.lastSample < 25000 && this.lastSample > 0; },\n    label() {\n      if (!this.connected) return 'Mất kết nối';\n      if (this.kind === 'switch' && this.opto && this.now - this.opto.timestamp < 8000) {\n        if (this.opto.type === 'light_switch') return 'Công tắc đèn';\n        if (this.opto.type === 'fan_switch') return 'Công tắc quạt';\n      }\n      if (this.kind === 'dht11' && !this.showCharts) return 'DHT11 · Chờ mẫu';\n      return ({ empty: 'Trống', switch: 'Công tắc', dht11: 'DHT11', light: 'Quang trở',\n        invalid: 'Không nhận diện', offline: 'Mất kết nối' })[this.kind] || 'Chưa nhận trạng thái';\n    }\n  },\n  watch: {\n    msg: { immediate: true, flush: 'sync', handler(message) {\n      if (!message) return;\n      if (message.portSample) {\n        this.opto = typeof message.portSample.value === 'boolean' ? message.portSample : null;\n        this.lastModuleSample = message.portSample.timestamp;\n        this.boardOffline = false;\n        this.lastSeen = message.portSample.timestamp;\n        this.kind = message.portSample.kind;\n        if (this.kind === 'dht11') {\n          this.reading = message.portSample;\n          this.lastSample = message.portSample.timestamp;\n        } else {\n          this.lastSample = 0;\n        }\n        this.now = Date.now();\n        return;\n      }\n      if (typeof message.boardOnline === 'boolean') {\n        this.boardOffline = !message.boardOnline;\n        if (message.boardOnline) { this.lastSeen = message.observedAt; this.now = Date.now(); }\n        else { this.kind = ''; this.state = ''; this.lastSample = 0; }\n        if (message.detectedKind) {\n          if (this.kind !== message.detectedKind) this.lastSample = 0;\n          this.kind = message.detectedKind;\n          const reading = message.reading;\n          if (reading && Date.now() - reading.timestamp < 25000) {\n            this.reading = reading;\n            this.lastSample = reading.timestamp;\n          }\n        }\n        return;\n      }\n      if (message.sample === true) {\n        this.boardOffline = false;\n        this.lastSeen = message.timestamp;\n        this.now = Date.now();\n        this.reading = { temperature: message.payload.temperature, humidity: message.payload.humidity, timestamp: message.timestamp };\n        this.kind = 'dht11';\n        this.lastSample = Date.now();\n        this.now = this.lastSample;\n        return;\n      }\n      const next = this.now - this.lastModuleSample < 15000 ? this.kind : (message.moduleKind || this.kind);\n      if (next !== this.kind) this.lastSample = 0;\n      this.kind = next;\n      this.state = typeof message.payload === 'string' ? message.payload : '';\n    } }\n  },\n  mounted() { this.timer = setInterval(() => { this.now = Date.now(); }, 1000); },\n  unmounted() { clearInterval(this.timer); }\n}\n</script>",
     "templateScope": "local",
-    "x": 1480,
-    "y": 1120,
+    "x": 1270,
+    "y": 860,
     "wires": [
       [
         "control-intent-out"
@@ -2331,8 +2356,8 @@
     "resendOnRefresh": true,
     "templateScope": "local",
     "className": "",
-    "x": 710,
-    "y": 620,
+    "x": 840,
+    "y": 520,
     "wires": [
       [
         "thingsboard-publish"
@@ -2357,8 +2382,8 @@
     "topic": "ota-demo/tick",
     "payload": "",
     "payloadType": "date",
-    "x": 170,
-    "y": 620,
+    "x": 180,
+    "y": 180,
     "wires": [
       [
         "thingsboard-publish"
@@ -2376,8 +2401,8 @@
     "height": "1",
     "format": "<template><nav class=\"device-ota-nav\" aria-label=\"Điều hướng thiết bị\"><a href=\"/dashboard/ota\">Mở demo OTA cho 3 board →</a><a href=\"/dashboard/dht11-history\">Lịch sử DHT11 →</a></nav></template><style>.device-ota-nav{padding:8px 0;display:flex;gap:8px;flex-wrap:wrap}.device-ota-nav a{display:inline-flex;align-items:center;gap:8px;border-radius:9px;background:#0f766e;color:white;font-weight:600;padding:10px 16px;text-decoration:none}.device-ota-nav a:hover{background:#115e59}</style>",
     "templateScope": "local",
-    "x": 710,
-    "y": 700,
+    "x": 1210,
+    "y": 1500,
     "wires": [],
     "className": "",
     "head": ""
@@ -2395,8 +2420,8 @@
     "name": "Nhận yêu cầu đọc báo cáo hoặc lịch sử lệnh",
     "url": "/smart-home/evidence",
     "method": "get",
-    "x": 150,
-    "y": 180,
+    "x": 230,
+    "y": 100,
     "wires": [
       [
         "test-evidence-read"
@@ -2410,8 +2435,8 @@
     "z": "test-evidence-tab",
     "name": "Đọc dữ liệu kiểm thử đã lưu",
     "outputs": 1,
-    "x": 470,
-    "y": 180,
+    "x": 550,
+    "y": 100,
     "wires": [
       [
         "test-evidence-response"
@@ -2427,8 +2452,8 @@
     "name": "Trả kết quả tra cứu",
     "statusCode": "",
     "headers": {},
-    "x": 730,
-    "y": 180,
+    "x": 810,
+    "y": 100,
     "wires": [],
     "g": "editor-group-reports"
   },
@@ -2445,8 +2470,8 @@
     "rap": true,
     "rh": 0,
     "inputs": 0,
-    "x": 160,
-    "y": 260,
+    "x": 180,
+    "y": 200,
     "wires": [
       [
         "test-diag-route",
@@ -2467,8 +2492,8 @@
     "initialize": "",
     "finalize": "",
     "libs": [],
-    "x": 430,
-    "y": 320,
+    "x": 450,
+    "y": 260,
     "wires": [
       [
         "gateway-heartbeat-count"
@@ -2487,8 +2512,8 @@
     "height": 0,
     "templateScope": "page:style",
     "format": ".device-debug details { display: inline; margin-left: .55rem; }\n.device-debug summary { display: inline-flex; align-items: center; gap: .25rem; cursor: pointer; color: #176c85; font-weight: 600; }\n.device-debug summary::before { content: \"▸\"; }\n.device-debug details[open] summary::before { content: \"▾\"; }\n.device-debug .diag-details { padding: .3rem 0 0 .65rem; }",
-    "x": 280,
-    "y": 1640,
+    "x": 830,
+    "y": 1980,
     "wires": [
       []
     ],
@@ -2506,8 +2531,8 @@
     "height": 0,
     "templateScope": "local",
     "format": "<template>\n  <div class=\"device-debug\">\n    <span>Kết nối: {{ !stats ? 'Chưa có dữ liệu' : online ? duration(stats.last - stats.since) : 'Mất kết nối' }} · Quá hạn: {{ msg?.heartbeatMissed == null ? 'Chưa đo' : msg?.heartbeatMissed + ' lần' }} · Thiếu gói: {{ !stats || stats.measured < 2 ? 'Chưa đo' : stats.lost + ' gói (' + (100 * stats.lost / (stats.measured + stats.lost)).toFixed(1) + '%)' }}</span>\n    <details>\n      <summary>Chi tiết</summary>\n      <div class=\"diag-details\">\n        <div v-if=\"stats\">Đường đo: MQTT · Mất kết nối: {{ stats.drops + (online ? 0 : 1) }} lần · Nhận: {{ stats.received }} gói</div>\n        <div>Quá hạn: nhịp 2 giây · Thiếu gói: theo số thứ tự bản tin</div>\n      </div>\n    </details>\n  </div>\n</template>\n<script>\nexport default {\n  data() { return { now: Date.now() }; },\n  computed: {\n    stats() { return this.msg?.indoorDebug; },\n    online() { return this.stats && this.now - this.stats.last <= 15000; }\n  },\n  mounted() { this.clock = setInterval(() => { this.now = Date.now(); }, 1000); },\n  unmounted() { clearInterval(this.clock); },\n  methods: {\n    duration(ms) {\n      const s = Math.floor(ms / 1000);\n      return Math.floor(s / 60) + 'p ' + s % 60 + 's';\n    }\n  }\n};\n</script>\n<style>.device-debug{padding:4px 8px;font-size:.875rem;line-height:1.4}</style>\n",
-    "x": 300,
-    "y": 1560,
+    "x": 850,
+    "y": 1900,
     "wires": [
       []
     ],
@@ -2524,8 +2549,8 @@
     "height": 0,
     "templateScope": "local",
     "format": "<template>\n  <div class=\"device-debug\">\n    <span>Kết nối: {{ !b ? 'Chưa có dữ liệu' : stale ? 'Mẫu cũ' : b.online ? duration(b.connected_sec) : 'Mất kết nối' }} · Quá hạn: {{ msg?.heartbeatMissed == null ? 'Chưa đo' : msg?.heartbeatMissed + ' lần' }} · Thiếu gói: {{ b?.loss_pct == null ? 'Chưa đo' : b.lost_packets + ' gói (' + b.loss_pct + '%)' }}</span>\n    <details>\n      <summary>Chi tiết</summary>\n      <div class=\"diag-details\">\n        <div v-if=\"b\">Đường đo: ESP-NOW đến S3 · Mất kết nối: {{ b.disconnect_count }} lần · Nhận: {{ b.rx_packets }} gói</div>\n        <div>Quá hạn: nhịp 2 giây · Thiếu gói: theo số thứ tự bản tin</div>\n      </div>\n    </details>\n  </div>\n</template>\n<script>\nexport default {\n  data() { return { now: Date.now() }; },\n  computed: {\n    d() { return this.msg?.diagnostics; },\n    b() { return this.d?.boards.OUTDOOR_ESP32; },\n    stale() { return this.msg?.diagnosticsRetained || this.now - Date.parse(this.d?.observedAt) > 15000; }\n  },\n  mounted() { this.clock = setInterval(() => { this.now = Date.now(); }, 1000); },\n  unmounted() { clearInterval(this.clock); },\n  methods: {\n    duration(s) { return Math.floor(s / 60) + 'p ' + s % 60 + 's'; },\n    link(item) { return (item.online ? this.duration(item.connected_sec) : 'Mất kết nối') + ' · Mất kết nối: ' + item.disconnect_count + ' lần'; }\n  }\n};\n</script>\n<style>.device-debug{padding:4px 8px;font-size:.875rem;line-height:1.4}</style>\n",
-    "x": 300,
-    "y": 1600,
+    "x": 850,
+    "y": 1940,
     "wires": [
       []
     ],
@@ -2544,8 +2569,8 @@
     "rap": true,
     "rh": 0,
     "inputs": 0,
-    "x": 170,
-    "y": 440,
+    "x": 230,
+    "y": 380,
     "wires": [
       [
         "indoor-debug-count"
@@ -2565,8 +2590,8 @@
     "initialize": "",
     "finalize": "",
     "libs": [],
-    "x": 450,
-    "y": 440,
+    "x": 610,
+    "y": 380,
     "wires": [
       [
         "gateway-heartbeat-count"
@@ -2586,8 +2611,8 @@
     "initialize": "",
     "finalize": "",
     "libs": [],
-    "x": 420,
-    "y": 260,
+    "x": 440,
+    "y": 200,
     "wires": [
       [
         "gateway-heartbeat-count"
@@ -2606,8 +2631,8 @@
     "height": 0,
     "templateScope": "local",
     "format": "<template>\n  <div class=\"device-debug\">\n    <span>Kết nối: {{ !stats ? 'Chưa có dữ liệu' : online ? duration(stats.last - stats.since) : 'Mất kết nối' }} · Quá hạn: {{ msg?.heartbeatMissed == null ? 'Chưa đo' : msg?.heartbeatMissed + ' lần' }} · Thiếu gói: {{ !stats || stats.measured < 2 ? 'Chưa đo' : stats.lost + ' gói (' + (100 * stats.lost / (stats.measured + stats.lost)).toFixed(1) + '%)' }}</span>\n    <details>\n      <summary>Chi tiết</summary>\n      <div class=\"diag-details\">\n        <div v-if=\"stats\">Đường đo: MQTT · Mất kết nối: {{ stats.drops + (online ? 0 : 1) }} lần · Nhận: {{ stats.received }} gói</div>\n        <template v-if=\"diagnostics\">\n          <div>Wi-Fi: {{ diagnostics.links.wifi.online ? duration(diagnostics.links.wifi.connected_sec * 1000) : 'Mất kết nối' }} · Mất kết nối {{ diagnostics.links.wifi.disconnect_count }} lần</div>\n          <div v-if=\"commands\">Lệnh ESP-NOW: {{ completed }} lệnh đã có kết quả · {{ commands.acknowledged }} ACK · {{ commands.timeout }} timeout · {{ commands.failed }} Opto chưa khớp\n            <span v-if=\"completed && commands.ack_pct != null\"> · Tỉ lệ ACK: {{ commands.acknowledged }}/{{ completed }} ({{ commands.ack_pct.toLocaleString('vi-VN', { maximumFractionDigits: 1 }) }}%)</span>\n            <span v-else> · Chưa có tỉ lệ ACK</span>\n            <span v-if=\"stale\"> · Mẫu cũ</span>\n          </div>\n        </template>\n        <div v-else>Chưa có số liệu lệnh ESP-NOW</div>\n        <div>Quá hạn: nhịp 2 giây · Thiếu gói: theo số thứ tự bản tin</div>\n      </div>\n    </details>\n  </div>\n</template>\n<script>\nexport default {\n  data() { return { now: Date.now() }; },\n  computed: {\n    stats() { return this.msg?.s3MqttDebug; },\n    diagnostics() { return this.msg?.diagnostics; },\n    commands() { return this.diagnostics?.espnow_commands; },\n    completed() { const c = this.commands; return c ? c.acknowledged + c.timeout + c.failed : 0; },\n    stale() { return this.msg?.diagnosticsRetained || this.now - Date.parse(this.diagnostics?.observedAt) > 15000; },\n    online() { return this.stats && this.now - this.stats.last <= 15000; }\n  },\n  mounted() { this.clock = setInterval(() => { this.now = Date.now(); }, 1000); },\n  unmounted() { clearInterval(this.clock); },\n  methods: {\n    duration(ms) {\n      const s = Math.floor(ms / 1000);\n      return Math.floor(s / 60) + 'p ' + s % 60 + 's';\n    }\n  }\n};\n</script>\n<style>.device-debug{padding:4px 8px;font-size:.875rem;line-height:1.4}</style>\n",
-    "x": 310,
-    "y": 1520,
+    "x": 860,
+    "y": 1860,
     "wires": [
       []
     ],
@@ -2622,8 +2647,8 @@
     "links": [
       "devdiag-s3-outdoor-in"
     ],
-    "x": 685,
-    "y": 320,
+    "x": 705,
+    "y": 260,
     "wires": [],
     "g": "editor-group-s3-diagnostics"
   },
@@ -2635,8 +2660,8 @@
     "links": [
       "devdiag-s3-outdoor-out"
     ],
-    "x": 95,
-    "y": 1620,
+    "x": 645,
+    "y": 1960,
     "wires": [
       [
         "device-diag-outdoor"
@@ -2653,8 +2678,8 @@
     "links": [
       "devdiag-indoor-in"
     ],
-    "x": 685,
-    "y": 440,
+    "x": 825,
+    "y": 380,
     "wires": [],
     "g": "editor-group-indoor-diagnostics"
   },
@@ -2666,8 +2691,8 @@
     "links": [
       "devdiag-indoor-out"
     ],
-    "x": 95,
-    "y": 1560,
+    "x": 645,
+    "y": 1900,
     "wires": [
       [
         "device-diag-indoor"
@@ -2684,8 +2709,8 @@
     "links": [
       "devdiag-s3-mqtt-in"
     ],
-    "x": 685,
-    "y": 260,
+    "x": 705,
+    "y": 200,
     "wires": [],
     "g": "editor-group-s3-diagnostics"
   },
@@ -2697,8 +2722,8 @@
     "links": [
       "devdiag-s3-mqtt-out"
     ],
-    "x": 95,
-    "y": 1520,
+    "x": 645,
+    "y": 1860,
     "wires": [
       [
         "device-diag-s3-mqtt"
@@ -2720,10 +2745,10 @@
       "telemetry-debug",
       "local-telemetry-out"
     ],
-    "x": 35,
-    "y": 38,
-    "w": 735,
-    "h": 140
+    "x": 14,
+    "y": 99,
+    "w": 932,
+    "h": 142
   },
   {
     "id": "editor-group-reports",
@@ -2738,9 +2763,9 @@
       "test-evidence-read",
       "test-evidence-response"
     ],
-    "x": 30,
-    "y": 139,
-    "w": 815,
+    "x": 34,
+    "y": 59,
+    "w": 892,
     "h": 82
   },
   {
@@ -2758,10 +2783,10 @@
       "devdiag-s3-outdoor-out",
       "devdiag-s3-mqtt-out"
     ],
-    "x": 30,
-    "y": 226,
-    "w": 708,
-    "h": 130
+    "x": 34,
+    "y": 159,
+    "w": 712,
+    "h": 142
   },
   {
     "id": "editor-group-indoor-diagnostics",
@@ -2776,10 +2801,10 @@
       "indoor-debug-count",
       "devdiag-indoor-out"
     ],
-    "x": 30,
-    "y": 398,
-    "w": 708,
-    "h": 86
+    "x": 34,
+    "y": 339,
+    "w": 832,
+    "h": 82
   },
   {
     "id": "editor-group-devices-diagnostics",
@@ -2798,10 +2823,10 @@
       "devdiag-indoor-in",
       "devdiag-s3-mqtt-in"
     ],
-    "x": 48,
-    "y": 1480,
-    "w": 405,
-    "h": 194
+    "x": 604,
+    "y": 1819,
+    "w": 422,
+    "h": 202
   },
   {
     "id": "editor-group-telemetry-ui",
@@ -2815,10 +2840,10 @@
       "local-telemetry-in",
       "dht11-chart-input"
     ],
-    "x": 27,
-    "y": 517,
-    "w": 380,
-    "h": 86
+    "x": 24,
+    "y": 444,
+    "w": 422,
+    "h": 232
   },
   {
     "id": "editor-group-dht-primary",
@@ -2839,10 +2864,10 @@
       "port-s3-j3-temperature",
       "port-s3-j4-temperature"
     ],
-    "x": 678,
-    "y": -12,
-    "w": 314,
-    "h": 386
+    "x": 674,
+    "y": 19,
+    "w": 312,
+    "h": 402
   },
   {
     "id": "editor-group-dht-secondary",
@@ -2859,10 +2884,10 @@
       "port-s3-j3-humidity",
       "port-s3-j4-humidity"
     ],
-    "x": 1350,
-    "y": 842,
-    "w": 300,
-    "h": 249
+    "x": 1184,
+    "y": 899,
+    "w": 312,
+    "h": 262
   },
   {
     "id": "editor-group-devices-cards",
@@ -2879,10 +2904,10 @@
       "port-esp32-j4",
       "port-s3-j3"
     ],
-    "x": 685,
-    "y": 376,
-    "w": 220,
-    "h": 292
+    "x": 674,
+    "y": 439,
+    "w": 252,
+    "h": 322
   },
   {
     "id": "editor-group-scenes",
@@ -2900,10 +2925,10 @@
       "command-event-in",
       "command-event-display"
     ],
-    "x": 480,
-    "y": 1590,
-    "w": 360,
-    "h": 166
+    "x": 464,
+    "y": 1619,
+    "w": 332,
+    "h": 182
   },
   {
     "id": "editor-group-mock",
@@ -2917,10 +2942,10 @@
       "r0-iot-template",
       "r0-iot-mock-router"
     ],
-    "x": 1150,
-    "y": 1562,
-    "w": 316,
-    "h": 180
+    "x": 824,
+    "y": 1619,
+    "w": 312,
+    "h": 182
   },
   {
     "id": "gateway-heartbeat-tick",
@@ -2951,7 +2976,7 @@
     "type": "function",
     "z": "test-evidence-tab",
     "name": "Đếm heartbeat quá hạn",
-    "func": "if (msg.resetMeasurement === true) {\n    context.set('heartbeatState', null);\n    return null;\n}\nconst now = Date.now();\nconst grace = 1000;\nconst kinds = ['s3', 'indoor', 'outdoor'];\nconst cache = context.get('heartbeatState') || {};\n\nfunction settle(state) {\n    const due = Math.max(state.closed, Math.floor((now - state.anchor - grace) / (state.period ?? 2000)));\n    const pending = state.pending.filter(slot => slot <= due);\n    state.missed += due - state.closed - pending.length;\n    state.closed = due;\n    state.pending = state.pending.filter(slot => slot > due);\n}\n\nfunction record(kind, message) {\n    const entry = cache[kind] || (cache[kind] = {});\n    const { gatewayHeartbeat, ...display } = message;\n    entry.display = display;\n    const { boot, seq, period: advertisedPeriod } = gatewayHeartbeat || {};\n    const period = advertisedPeriod === 5000 ? 5000 : 2000;\n    if ((typeof boot !== 'string' && !Number.isInteger(boot)) ||\n        !Number.isInteger(seq) || seq < 0 || seq > 0xffffffff) return;\n\n    let state = entry.state;\n    if (!state || state.boot !== boot || (state.period ?? 2000) !== period) {\n        if (state) settle(state);\n        entry.state = { boot, seq, period, slot: 0, anchor: now, closed: 0, pending: [], missed: state?.missed || 0 };\n        return;\n    }\n\n    const delta = (seq - state.seq) >>> 0;\n    if (delta > 0 && delta < 0x80000000) {\n        state.slot += delta;\n        state.seq = seq;\n        if (now <= state.anchor + state.slot * period + grace && state.slot > state.closed) {\n            state.pending.push(state.slot);\n        }\n    }\n}\n\nconst kind = msg.s3MqttDebug ? 's3' : msg.indoorDebug ? 'indoor' : msg.diagnostics ? 'outdoor' : null;\nif (kind) record(kind, msg);\nconst output = kinds.map(key => {\n    const entry = cache[key];\n    if (!entry || (kind && key !== kind)) return null;\n    if (entry.state) settle(entry.state);\n    const display = { ...entry.display, heartbeatMissed: entry.state?.missed ?? null };\n    if (key === 's3') {\n        const diagnostic = cache.outdoor?.display;\n        display.diagnostics = diagnostic?.diagnostics;\n        display.diagnosticsRetained = diagnostic?.diagnosticsRetained;\n    }\n    return display;\n});\ncontext.set('heartbeatState', cache);\nreturn output;\n",
+    "func": "if (msg.resetMeasurement === true) {\n    context.set('heartbeatState', null);\n    return null;\n}\nconst now = Date.now();\nconst grace = 1000;\nconst kinds = ['s3', 'indoor', 'outdoor'];\nconst cache = context.get('heartbeatState') || {};\n\nfunction settle(state) {\n    const due = Math.max(state.closed, Math.floor((now - state.anchor - grace) / (state.period ?? 2000)));\n    const pending = state.pending.filter(slot => slot <= due);\n    state.missed += due - state.closed - pending.length;\n    state.closed = due;\n    state.pending = state.pending.filter(slot => slot > due);\n}\n\nfunction record(kind, message) {\n    const entry = cache[kind] || (cache[kind] = {});\n    const { gatewayHeartbeat, ...display } = message;\n    entry.display = display;\n    const { boot, seq, period: advertisedPeriod } = gatewayHeartbeat || {};\n    const period = advertisedPeriod === 5000 ? 5000 : 2000;\n    if ((typeof boot !== 'string' && !Number.isInteger(boot)) ||\n        !Number.isInteger(seq) || seq < 0 || seq > 0xffffffff) return;\n\n    let state = entry.state;\n    if (!state || state.boot !== boot || (state.period ?? 2000) !== period) {\n        if (state) settle(state);\n        entry.state = { boot, seq, period, slot: 0, anchor: now, closed: 0, pending: [], missed: state?.missed || 0 };\n        return;\n    }\n\n    const delta = (seq - state.seq) >>> 0;\n    if (delta > 0 && delta < 0x80000000) {\n        state.slot += delta;\n        state.seq = seq;\n        if (now <= state.anchor + state.slot * period + grace && state.slot > state.closed) {\n            state.pending.push(state.slot);\n        }\n    }\n}\n\nconst kind = msg.s3MqttDebug ? 's3' : msg.indoorDebug ? 'indoor' : msg.diagnostics ? 'outdoor' : null;\nif (kind) record(kind, msg);\nconst output = kinds.map(key => {\n    const entry = cache[key];\n    if (!entry || (kind && key !== kind)) return null;\n    if (entry.state) settle(entry.state);\n    const display = { ...entry.display, heartbeatMissed: entry.state?.missed ?? null };\n    if (key === 's3') {\n        const diagnostic = cache.outdoor?.display;\n        display.diagnostics = diagnostic?.diagnostics;\n        display.diagnosticsRetained = diagnostic?.diagnosticsRetained;\n    }\n    return display;\n});\nconst logger = global.get('evidence')?.wifiCsv;\nif (logger) try {\n    const [s3, indoor, outdoor] = output;\n    for (const [id, stats, message, key] of [\n        ['INDOOR_S3', s3?.s3MqttDebug, s3, 's3'],\n        ['INDOOR_ESP32', indoor?.indoorDebug, indoor, 'indoor']\n    ]) {\n        if (!stats) continue;\n        logger.board(id, { at: stats.last, online: now - stats.last <= 15000,\n            layer: 'MQTT', connected: Math.floor((stats.last - stats.since) / 1000),\n            disconnects: stats.drops, received: stats.received,\n            missing: stats.measured >= 2 ? stats.lost : null,\n            loss: stats.measured >= 2 ? 100 * stats.lost / (stats.measured + stats.lost) : null,\n            overdue: message.heartbeatMissed, boot: cache[key]?.state?.boot });\n    }\n    const d = outdoor?.diagnostics;\n    const b = d?.boards.OUTDOOR_ESP32;\n    if (b && !outdoor.diagnosticsRetained) logger.board('OUTDOOR_ESP32', {\n        at: Date.parse(d.observedAt), online: b.online, layer: 'ESP-NOW qua S3',\n        connected: b.connected_sec, disconnects: b.disconnect_count, received: b.rx_packets,\n        missing: b.lost_packets, loss: b.loss_pct, overdue: outdoor.heartbeatMissed,\n        boot: cache.outdoor?.state?.boot });\n    if (!kind) logger.tick(now);\n} catch (error) { node.error('Ghi CSV: ' + error.message); }\ncontext.set('heartbeatState', cache);\nreturn output;\n",
     "outputs": 3,
     "x": 480,
     "y": 560,
@@ -2994,5 +3019,109 @@
         "gateway-heartbeat-count"
       ]
     ]
+  },
+  {
+    "id": "wifi-csv-panel",
+    "type": "ui-template",
+    "z": "local-ui",
+    "group": "wifi-diagnostics-group",
+    "name": "Ghi phiên kiểm thử Wi-Fi",
+    "order": 1,
+    "width": "12",
+    "height": "3",
+    "templateScope": "local",
+    "x": 720,
+    "y": 760,
+    "storeOutMessages": false,
+    "resendOnRefresh": false,
+    "passthru": false,
+    "wires": [
+      [
+        "wifi-csv-action"
+      ]
+    ],
+    "format": "<template>\n  <div class=\"wifi-evidence\">\n    <nav aria-label=\"Điều hướng\"><a href=\"/dashboard/devices\">← Về bảng thiết bị</a></nav>\n    <div class=\"wifi-evidence-grid\">\n      <section class=\"wifi-evidence-card\" aria-labelledby=\"wifi-record-heading\">\n        <h2 id=\"wifi-record-heading\">Ghi phiên Wi-Fi</h2>\n        <p role=\"status\" class=\"wifi-evidence-status\" :class=\"{ 'is-recording': state?.active, 'is-error': state?.error }\">\n          {{ state?.error || (!state ? 'Đang tải…' : state.active ? 'Đang ghi phiên' : 'Chưa có phiên đang ghi') }}\n        </p>\n        <div class=\"wifi-evidence-actions\">\n          <button type=\"button\" class=\"wifi-evidence-primary\" @click=\"send({wifiCsvAction:'start'})\" :disabled=\"!state || state.active\">Bắt đầu</button>\n          <button type=\"button\" @click=\"send({wifiCsvAction:'stop'})\" :disabled=\"!state?.active\">Kết thúc</button>\n        </div>\n      </section>\n      <section class=\"wifi-evidence-card\" aria-labelledby=\"wifi-report-heading\">\n        <h2 id=\"wifi-report-heading\">Tải báo cáo</h2>\n        <div class=\"wifi-evidence-report\">\n          <label>Phiên đã lưu\n            <select v-model=\"session\" :disabled=\"!state?.sessions?.length\">\n              <option v-if=\"!state?.sessions?.length\" value=\"\">Chưa có phiên</option>\n              <option v-for=\"item in state?.sessions\" :key=\"item.id\" :value=\"item.id\">{{ new Date(item.time).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' }) }} · {{ item.id.slice(0, 8) }}</option>\n            </select>\n          </label>\n          <button type=\"button\" class=\"wifi-evidence-primary\" @click=\"send({wifiCsvAction:'download', session, view:'excel'})\" :disabled=\"!session\">Tải báo cáo Excel</button>\n        </div>\n        <div class=\"wifi-evidence-report wifi-evidence-csv\">\n          <label>Nội dung CSV\n            <select v-model=\"view\">\n              <option value=\"status\">Trạng thái thiết bị</option>\n              <option value=\"events\">Nhật ký sự kiện</option>\n            </select>\n          </label>\n          <button type=\"button\" @click=\"send({wifiCsvAction:'download', session, view})\" :disabled=\"!session\">Tải CSV</button>\n        </div>\n      </section>\n    </div>\n  </div>\n</template>\n<script>\nexport default {\n  data() { return { state: null, session: \"\", view: \"status\" }; },\n  mounted() { this.send({wifiCsvAction:'status'}); },\n  watch: {\n    msg(message) {\n      const { csv, xlsx, ...state } = message?.payload || {};\n      this.state = state;\n      if (state.active && (!this.session || !state.sessions?.some(item => item.id === this.session))) {\n        this.session = state.current;\n      }\n      if (!this.session) this.session = state.sessions?.[0]?.id || '';\n      if (typeof csv !== 'string' && typeof xlsx !== 'string') return;\n      const file = typeof xlsx === 'string'\n        ? new Blob([Uint8Array.from(atob(xlsx), char => char.charCodeAt(0))],\n          {type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'})\n        : new Blob([csv], {type:'text/csv;charset=utf-8'});\n      const url = URL.createObjectURL(file);\n      const link = document.createElement('a');\n      link.href = url;\n      link.download = state.name;\n      link.click();\n      setTimeout(() => URL.revokeObjectURL(url), 1000);\n    }\n  }\n};\n</script>\n<style>\n#nrdb-ui-group-wifi-diagnostics-group .nrdb-layout-group--grid {\n  grid-template-rows: auto !important;\n  grid-auto-rows: auto !important;\n}\n#nrdb-ui-widget-wifi-csv-panel {\n  display: block !important;\n  min-width: 0;\n  grid-template-rows: auto !important;\n  grid-row-end: span 1 !important;\n  overflow: visible;\n}\n#nrdb-ui-group-wifi-diagnostics-group > .v-card {\n  background: transparent;\n  border: 0;\n}\n#nrdb-ui-group-wifi-diagnostics-group > .v-card > .v-card-text { padding: 0; }\n.wifi-evidence { max-width: 1100px; margin-inline: auto; padding: 8px 0; color: #17364d; }\n.wifi-evidence nav { margin: 0 0 14px; }\n.wifi-evidence nav a { color: #176c85; font-weight: 650; text-decoration: none; }\n.wifi-evidence nav a:hover { text-decoration: underline; }\n.wifi-evidence-grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 16px; }\n.wifi-evidence-card { min-width: 0; background: #fff; border: 1px solid #cbd9e4; border-radius: 14px; padding: 20px; }\n.wifi-evidence h2 { margin: 0 0 16px; font-size: 22px; line-height: 1.25; }\n.wifi-evidence-status { width: fit-content; margin: 0 0 18px; padding: 5px 10px; font-weight: 600; border-radius: 8px; background: #eaf2f7; }\n.wifi-evidence-status.is-recording { color: #10533e; background: #d9f2e8; }\n.wifi-evidence-status.is-error { color: #8e2424; background: #ffeded; }\n.wifi-evidence-actions { display: flex; gap: 10px; flex-wrap: wrap; }\n.wifi-evidence-report { display: grid; grid-template-columns: minmax(0, 1fr) minmax(9rem, auto); gap: 12px; align-items: end; }\n.wifi-evidence-csv { border-top: 1px solid #dde5eb; padding-top: 14px; margin-top: 14px; }\n.wifi-evidence label { display: grid; gap: 5px; min-width: 0; font-weight: 650; }\n.wifi-evidence select, .wifi-evidence button {\n  min-height: 42px; padding: 7px 11px; border: 1px solid #a4b8c6; border-radius: 8px; color: #17364d; background: #fff;\n}\n.wifi-evidence select { width: 100%; min-width: 0; font-weight: 400; appearance: auto; }\n.wifi-evidence button { font-weight: 650; }\n.wifi-evidence button.wifi-evidence-primary { color: #fff; background: #176c85; border-color: #176c85; }\n.wifi-evidence button:not(:disabled):hover { filter: brightness(.93); }\n.wifi-evidence :is(button, select):disabled { opacity: .5; }\n.wifi-evidence :is(button, select, a):focus-visible { outline: 2px solid #176c85; outline-offset: 3px; }\n@media (max-width: 735px) {\n  .wifi-evidence-grid { grid-template-columns: minmax(0, 1fr); }\n  .wifi-evidence-card { padding: 16px; }\n}\n@media (max-width: 420px) {\n  .wifi-evidence-report { grid-template-columns: minmax(0, 1fr); gap: 8px; }\n}\n</style>"
+  },
+  {
+    "id": "wifi-csv-action",
+    "type": "function",
+    "z": "local-ui",
+    "name": "Lưu và tải CSV phiên Wi-Fi",
+    "outputs": 1,
+    "x": 980,
+    "y": 760,
+    "wires": [
+      [
+        "wifi-csv-panel"
+      ]
+    ],
+    "func": "const action = msg.wifiCsvAction;\nif (!['status', 'start', 'stop', 'download'].includes(action)) return null;\ntry {\n    msg.payload = await global.get('evidence').wifiCsv.action(action, { session: msg.session, view: msg.view });\n} catch (error) {\n    node.error('Phiên CSV: ' + error.message);\n    msg.payload = { error: 'Không tạo được báo cáo phiên đo trên gateway' };\n}\nreturn msg;"
+  },
+  {
+    "id": "wifi-diagnostics-page",
+    "type": "ui-page",
+    "name": "Chẩn đoán & Kiểm thử",
+    "ui": "48e2d5244d7464fc",
+    "path": "/test-evidence",
+    "icon": "clipboard-pulse",
+    "layout": "grid",
+    "theme": "telemetry-theme",
+    "order": 3,
+    "visible": true
+  },
+  {
+    "id": "wifi-diagnostics-group",
+    "type": "ui-group",
+    "name": "Phiên kiểm thử Wi-Fi",
+    "page": "wifi-diagnostics-page",
+    "width": "12",
+    "height": "1",
+    "order": 0,
+    "showTitle": false,
+    "visible": true,
+    "disabled": false
+  },
+  {
+    "id": "test-ui-page",
+    "type": "ui-page",
+    "name": "test-UI",
+    "ui": "48e2d5244d7464fc",
+    "path": "/test-UI",
+    "icon": "devices",
+    "layout": "grid",
+    "theme": "telemetry-theme",
+    "order": 19,
+    "visible": true
+  },
+  {
+    "id": "test-ui-group",
+    "type": "ui-group",
+    "name": "Xem trước Devices",
+    "page": "test-ui-page",
+    "width": "12",
+    "height": "1",
+    "order": 0,
+    "showTitle": false,
+    "visible": true,
+    "disabled": false
+  },
+  {
+    "id": "test-ui-template",
+    "type": "ui-template",
+    "z": "local-ui",
+    "group": "test-ui-group",
+    "name": "Devices · Xem trước mô phỏng",
+    "order": 0,
+    "width": "12",
+    "height": "1",
+    "format": "<template>\n  <main class=\"tui-preview\">\n    <div class=\"tui-nav\"><nav class=\"device-ota-nav\" aria-label=\"Điều hướng thiết bị\"><a href=\"/dashboard/ota\">Mở demo OTA cho 3 board →</a><a href=\"/dashboard/dht11-history\">Lịch sử DHT11 →</a></nav></div>\n    <div class=\"tui-grid\">\n      <article v-for=\"board in boards\" :key=\"board.name\" class=\"tui-board\">\n        <h2>{{ board.name }}</h2>\n        <div class=\"tui-widgets\">\n          <div class=\"device-debug\">\n            <span>Kết nối: {{ board.duration }} · Nhận: {{ board.received }} gói</span>\n            <details>\n              <summary>Chi tiết</summary>\n              <div>Đường đo: {{ board.transport }} · Mất kết nối: {{ board.disconnects }} lần</div>\n              <div>Quá hạn: {{ board.late }} lần · Thiếu gói: {{ board.missing }} gói ({{ board.loss }}%)</div>\n            </details>\n          </div>\n          <section v-for=\"(port, index) in board.ports\" :key=\"index\" class=\"sh-port sh-online\">\n            <strong>Cổng J{{ index + 3 }}</strong> <span class=\"sh-badge\">{{ port.kind }}</span>\n            <template v-if=\"port.opto\">\n              <div>Opto: <b>{{ port.opto }}</b></div>\n              <div><button disabled>Bật</button><button disabled>Tắt</button></div>\n            </template>\n            <div v-if=\"port.kind === 'DHT11'\" class=\"sh-readings\">\n              <div><small>Nhiệt độ</small><b>23 °C</b></div>\n              <div><small>Độ ẩm</small><b>88 %</b></div>\n              <time>Đo lúc 23:00:00</time>\n            </div>\n          </section>\n          <template v-if=\"board.charts\">\n            <section v-for=\"chart in charts\" :key=\"chart.name\" class=\"tui-chart\" :aria-label=\"chart.name\">\n              <div class=\"tui-chart-title\">{{ chart.name }}</div>\n              <div class=\"tui-chart-body\">\n                <div class=\"tui-scale\"><span v-for=\"step in [5,4,3,2,1,0]\" :key=\"step\">{{ chart.max * step / 5 }}</span></div>\n                <div class=\"tui-plot\" :style=\"{ '--level': chart.level + '%' }\">\n                  <div class=\"tui-series\"><i v-for=\"point in 21\" :key=\"point\" :style=\"{left: (point - 1) * 5 + '%'}\"></i></div>\n                </div>\n                <div class=\"tui-hours\"><span>22:50</span><span>22:55</span><span>23:00</span></div>\n              </div>\n            </section>\n          </template>\n        </div>\n      </article>\n    </div>\n    <footer><span>DỮ LIỆU MÔ PHỎNG</span><small>23:00:00 · 20/12/2026 (UTC+7) · Phiên 16 giờ</small></footer>\n  </main>\n</template>\n<script>\nexport default {\n  data() {\n    return {\n      boards: [\n        {\n          name: 'Ngoài trời', transport: 'ESP-NOW đến S3', duration: '1g 19p',\n          disconnects: 4, received: '11.424', missing: 24, loss: '0,21', late: 99,\n          ports: [{ kind: 'Trống' }, { kind: 'Công tắc đèn', opto: 'Tắt' }]\n        },\n        {\n          name: 'Trong nhà · ESP32 thường', transport: 'MQTT', duration: '6g 37p',\n          disconnects: 2, received: '11.449', missing: 11, loss: '0,10', late: 73,\n          ports: [{ kind: 'Công tắc quạt', opto: 'Bật' }, { kind: 'Trống' }]\n        },\n        {\n          name: 'Trong nhà · ESP32-S3', transport: 'MQTT', duration: '1g 19p',\n          disconnects: 2, received: '11.482', missing: 8, loss: '0,07', late: 39,\n          ports: [{ kind: 'Công tắc đèn', opto: 'Tắt' }, { kind: 'DHT11' }], charts: true\n        }\n      ],\n      charts: [\n        { name: 'Nhiệt độ DHT11 (°C)', max: 50, level: 46 },\n        { name: 'Độ ẩm DHT11 (%)', max: 100, level: 88 }\n      ]\n    }\n  }\n}\n</script>\n<style>\n#nrdb-ui-group-test-ui-group .nrdb-layout-group--grid {\n  grid-template-rows: auto !important;\n  grid-auto-rows: auto !important;\n}\n#nrdb-ui-widget-test-ui-template {\n  display: block !important;\n  grid-template-rows: auto !important;\n  min-width: 0;\n  overflow: visible;\n}\n#nrdb-ui-group-test-ui-group > .v-card { border: 0; background: transparent !important; }\n#nrdb-ui-group-test-ui-group > .v-card > .v-card-text { padding: 0; }\n.device-ota-nav{padding:8px 0;display:flex;gap:8px;flex-wrap:wrap}.device-ota-nav a{display:inline-flex;align-items:center;gap:8px;border-radius:9px;background:#0f766e;color:white;font-weight:600;padding:10px 16px;text-decoration:none}.device-ota-nav a:hover{background:#115e59}\n.tui-preview .sh-port{height:100%;box-sizing:border-box;padding:12px 14px;border:1px solid #d6e0e8;border-left:4px solid #8295a4;border-radius:12px;background:#f8fafc;color:#162e40;}\n.tui-preview .sh-port.sh-online{border-left-color:#147959} .tui-preview .sh-badge{float:right;padding:2px 8px;border-radius:999px;background:#e7edf1;font-size:.8rem} .tui-preview .sh-online .sh-badge{background:#d9f2e8;color:#10533e}\n.tui-preview .sh-port button{margin:7px 6px 0 0;padding:5px 14px;border-radius:7px;background:#176c85;color:#fff}\n.tui-preview .sh-readings{display:flex;gap:10px 18px;align-items:center;flex-wrap:wrap;margin-top:8px} .tui-preview .sh-readings small,.sh-readings b{display:block} .tui-preview .sh-readings b{font-size:1.1rem} .tui-preview .sh-readings time{font-size:.75rem;color:#40596a}\n.tui-preview { padding: 0; }\n.tui-nav, .tui-board { border: 1px solid #dde5eb; border-radius: 6px; min-width: 0; }\n.tui-nav { display: flex; align-items: center; min-height: 82px; padding: 16px; }\n.tui-grid { display: grid; gap: 12px; align-items: start; margin-top: 12px; }\n.tui-board h2 { margin: 0; padding: 9px 16px 12px; font-size: 1.25rem; line-height: 1.25; }\n.tui-widgets { display: grid; gap: 12px; padding: 0 16px 16px; min-width: 0; }\n.tui-preview .sh-port { min-height: 102px; }\n.tui-preview .device-debug { padding: 4px 8px; line-height: 1.4; }\n.tui-preview summary { cursor: pointer; }\n.tui-preview summary::marker { color: #176c85; }\n.tui-chart { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 8px; min-width: 0; height: 214px; color: #6d6e73; }\n.tui-chart-title { font-size: 14px; color: #132f43; }\n.tui-chart-body { display: grid; grid-template: minmax(0,1fr) auto / auto minmax(0,1fr); gap: 3px 7px; padding: 6px 5px 0; font-size: 11px; }\n.tui-scale { display: flex; flex-direction: column; justify-content: space-between; text-align: right; margin: -7px 0; }\n.tui-plot { position: relative; border-bottom: 1px solid #a9b5c1; background: repeating-linear-gradient(to top, transparent 0 calc(20% - 1px), #e5eaf0 calc(20% - 1px) 20%); }\n.tui-series { position: absolute; bottom: var(--level); width: 100%; height: 2px; background: #7548c4; }\n.tui-series i { position: absolute; top: 50%; translate: -50% -50%; width: 4px; height: 4px; border-radius: 50%; background: inherit; }\n.tui-hours { grid-column: 2; display: flex; justify-content: space-between; }\n.tui-preview footer { width: max-content; max-width: 100%; margin: 10px 0 0 auto; padding: 5px 10px; text-align: right; border-radius: 8px; background: #fff0c7; color: #613b06; font-size: 12px; font-weight: 700; }\n.tui-preview footer small { display: block; font-size: 11px; font-weight: 500; }\n@media (min-width: 1000px) {\n  #nrdb-page-test-ui-page { padding: 20px; }\n  .tui-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin-top: 16px; }\n  .tui-nav, .tui-board { border-radius: 14px; border-color: #cbd9e4; }\n  .tui-preview .device-ota-nav { padding: 0; align-items: center; }\n  .tui-preview .device-ota-nav a { font-size: 16px; }\n  .tui-board h2 { color: #132f43; font-size: 22px; font-weight: 750; }\n  .tui-chart { height: clamp(96px, calc((100dvh - 690px) / 2), 228px); }\n  .tui-preview .device-debug {\n    padding: 10px 12px;\n    border-radius: 9px;\n    color: #17364d;\n    background: #eaf2f7;\n    font-size: 16px;\n    font-variant-numeric: tabular-nums;\n    line-height: 1.5;\n  }\n  .tui-preview .sh-port {\n    grid-row-end: auto !important;\n    height: auto;\n    min-height: 112px;\n    padding: 13px;\n    font-size: 17px;\n    line-height: 1.4;\n    display: flow-root;\n  }\n  .tui-preview .sh-port > strong { font-size: 19px; }\n  .tui-preview .sh-badge {\n    font-size: 14px;\n    font-weight: 650;\n    max-width: 68%;\n    overflow-wrap: anywhere;\n    text-align: right;\n  }\n  .tui-preview .sh-port button { font-size: 16px; min-height: 36px; }\n  .tui-preview .sh-readings small,\n  .tui-preview .sh-readings time { font-size: 14px; }\n  .tui-preview .sh-readings b { font-size: 25px; }\n}\n</style>\n",
+    "templateScope": "local",
+    "x": 730,
+    "y": 820,
+    "wires": [
+      []
+    ],
+    "className": "",
+    "head": ""
   }
 ]

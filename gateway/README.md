@@ -40,3 +40,9 @@ Trên trang **Thiết bị**, nhập giờ bật và/hoặc giờ tắt ở bi�
 ## Cảnh
 
 Trên trang **Thiết bị**, **Tắt tất cả** gửi lệnh OFF lần lượt theo Device ID. Kết quả của từng thiết bị hiển thị riêng; thiết bị offline, bận, từ chối hoặc timeout được báo là thất bại và không ngăn các thiết bị sau được thử.
+
+## Báo cáo kiểm thử Wi-Fi
+
+Chạy `npm ci --prefix gateway` để cài các thư viện của gateway theo lockfile. Node-RED cần nạp `settings.js.example` đã cấu hình cho môi trường của bạn, hoặc có mục `evidence` tương ứng trong `functionGlobalContext` của cấu hình đang dùng.
+
+Mở **Chẩn đoán & Kiểm thử** tại `/dashboard/test-evidence`. Bấm **Bắt đầu** để ghi và **Kết thúc** khi xong. Chọn phiên để tải một workbook Excel gồm **Trạng thái thiết bị** và **Nhật ký sự kiện**, hoặc tải riêng một trong hai CSV. Ngày và giờ xuất theo UTC+7. File ghi gốc nằm trong thư mục dữ liệu cục bộ `gateway/mqtt/evidence/wifi-csv/` theo mặc định.

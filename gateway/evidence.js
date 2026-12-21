@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const root = path.resolve(process.env.SMART_HOME_EVIDENCE_DIR || path.join(__dirname, 'mqtt', 'evidence'));
+const wifiCsv = require('./wifi-csv')(root);
 const boards = {
     INDOOR_S3: 'ESP32-S3 trong nhà',
     INDOOR_ESP32: 'ESP32 trong nhà',
@@ -78,6 +79,7 @@ function observe(input) {
         fs.renameSync(filename, filename + '.1');
     }
     append(filename, { timestamp: new Date().toISOString(), ...event });
+    wifiCsv.observe(event);
 }
 
 function trace({ request, device } = {}) {
@@ -256,4 +258,11 @@ function response(query) {
     return [200, json, { ...result, criterion: criterion(result), sourceLabel: sourceLabel(result) }];
 }
 
-module.exports = { root, boards, freshnessMs, append, runPath, writeReport, latest, observe, normalizeDiagnostics, cloud, response, criterion };
+async function checkOtaDemo() {
+    const response = await fetch('https://raw.githubusercontent.com/zronin-189/IoT_Smart_Home/OTA/version.json',
+        { cache: 'no-store', signal: AbortSignal.timeout(8000) });
+    if (!response.ok) throw new Error('Không đọc được thông tin OTA');
+    return response.json();
+}
+
+module.exports = { checkOtaDemo, wifiCsv, root, boards, freshnessMs, append, runPath, writeReport, latest, observe, normalizeDiagnostics, cloud, response, criterion };
